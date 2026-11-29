@@ -188,11 +188,11 @@ export async function lintFolderOverlay(
 }
 
 export const FOLDER_OVERLAY_MAX = { width: 28, height: 23 };
-/** folder-icon-overlay-position: distance (px) from each edge, and how far it may stray from it */
+/** folder-icon-overlay-position: allowed distance (px) of the overlay from each edge */
 export const FOLDER_OVERLAY_MARGINS = {
-  top: { target: 6, tolerance: 14 },
-  right: { target: 2, tolerance: 2 },
-  bottom: { target: 2, tolerance: 4 },
+  top: { min: 6, max: 20 },
+  right: { min: 2, max: 4 },
+  bottom: { min: 2, max: 6 },
 };
 // Same sampling as the lint: 16 samples per px, with one sample of slack for rasterization
 const OVERLAY_SIZE_SCALE = 16;

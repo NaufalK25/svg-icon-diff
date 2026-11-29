@@ -196,10 +196,10 @@ export function performQualityChecks(
     const margins = { top: y, right: 32 - x - width, bottom: 32 - y - height };
     const edges = Object.keys(FOLDER_OVERLAY_MARGINS) as (keyof typeof FOLDER_OVERLAY_MARGINS)[];
     const px = (n: number) => `${Number(n.toFixed(2))}px`;
-    const tooFar = edges.filter(
-      edge => Math.abs(margins[edge] - FOLDER_OVERLAY_MARGINS[edge].target) > FOLDER_OVERLAY_MARGINS[edge].tolerance,
+    const violations = edges.filter(
+      edge => margins[edge] < FOLDER_OVERLAY_MARGINS[edge].min || margins[edge] > FOLDER_OVERLAY_MARGINS[edge].max,
     );
-    if (tooFar.length === 0)
+    if (violations.length === 0)
       add(
         'folder_overlay_position',
         'pass',
@@ -209,12 +209,12 @@ export function performQualityChecks(
       add(
         'folder_overlay_position',
         'fail',
-        `Overlay icon is too far from the ${tooFar.join(' and ')} edge (${tooFar
+        `Overlay icon position violation: ${violations
           .map(edge => {
-            const { target, tolerance } = FOLDER_OVERLAY_MARGINS[edge];
-            return `${edge} ${px(margins[edge])}, at most ${target + tolerance}px`;
+            const { min, max } = FOLDER_OVERLAY_MARGINS[edge];
+            return `${edge} (allowed: ${min}~${max}px, actual: ${margins[edge].toFixed(2)}px)`;
           })
-          .join('; ')})`,
+          .join(', ')}`,
       );
   }
 
