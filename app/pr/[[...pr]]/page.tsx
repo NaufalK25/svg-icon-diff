@@ -179,10 +179,11 @@ export default function PrReviewPage() {
   // Order on screen, for [ and ] in the file view
   const navChanges = useMemo(() => [...shownAdded, ...shownUpdated], [shownAdded, shownUpdated]);
 
-  // Go back to the grid's own entry, so Forward can reopen the files
+  // Go back to the grid's own entry, so Forward can reopen the files. Browsers keep a limited history
+  // (50 entries in Chromium), so after many steps that entry may be gone and go() would do nothing
   const closeFile = useCallback(() => {
     const depth: number | undefined = history.state?.fileDepth;
-    if (depth) {
+    if (depth && depth < history.length) {
       history.go(-depth);
       return;
     }
