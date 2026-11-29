@@ -109,6 +109,9 @@ export interface AppContextType {
   baseId: string | null;
   /** The icon compared against the base (B) */
   compareId: string | null;
+  /** Compare icons with each other, or check each as a new icon (the one shown is the base) */
+  compareMode: 'compare' | 'new';
+  setCompareMode: (mode: 'compare' | 'new') => void;
   setTheme: (theme: 'dark' | 'light') => void;
   /** A pasted personal access token; replaces any signed-in session */
   setToken: (token: string) => void;
@@ -124,5 +127,7 @@ export interface AppContextType {
   clearItems: () => void;
   setBaseId: (id: string) => void;
   setCompareId: (id: string) => void;
+  /** Switch to Compare mode with these icons as A and B */
+  compareItems: (aId: string, bId: string) => void;
   swap: () => void;
 }

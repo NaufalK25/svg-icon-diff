@@ -9,6 +9,7 @@ import AddedIconView from '@/components/AddedIconView';
 import AllVsBaseGrid from '@/components/AllVsBaseGrid';
 import CompareView from '@/components/CompareView';
 import DropZone from '@/components/DropZone';
+import { themeCounterpart } from '@/components/GridPreview';
 import Header from '@/components/Header';
 import PasteDialog from '@/components/PasteDialog';
 import SvgTray from '@/components/SvgTray';
@@ -19,9 +20,11 @@ import { useKeyboard } from '@/hooks/useKeyboard';
 import { withFolderVariant } from '@/utils/folderLint';
 
 export default function ComparePage() {
-  const { items, baseId, compareId, addItems, swap, setCompareId } = useAppContext();
+  const { items, baseId, compareId, compareMode, addItems, swap, setBaseId, setCompareId, compareItems } =
+    useAppContext();
   const [errors, setErrors] = useState<string[]>([]);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const comparing = compareMode === 'compare';
 
   const pick = (id: string | null) => {
     const item = items.find(i => i.id === id);
@@ -29,17 +32,24 @@ export default function ComparePage() {
   };
   const a = pick(baseId);
   const b = pick(compareId);
+  const counterpart = a ? (items.find(i => i.name === themeCounterpart(a.name)) ?? null) : null;
 
-  useHotkeys({ x: swap });
+  useHotkeys({ x: () => comparing && swap() });
 
-  // ← / → step B through the other icons in tray order
-  const stepCompare = (dir: 1 | -1) => {
+  // ← / → step B through the other icons in tray order, or the shown icon through all of them
+  const step = (dir: 1 | -1) => {
+    if (!comparing) {
+      if (items.length < 2) return;
+      const at = items.findIndex(i => i.id === baseId);
+      setBaseId(items[(at + dir + items.length) % items.length].id);
+      return;
+    }
     const others = items.filter(i => i.id !== baseId);
     if (others.length < 2) return;
     const at = others.findIndex(i => i.id === compareId);
     setCompareId(others[(at + dir + others.length) % others.length].id);
   };
-  useKeyboard({ onNextIcon: () => stepCompare(1), onPrevIcon: () => stepCompare(-1) });
+  useKeyboard({ onNextIcon: () => step(1), onPrevIcon: () => step(-1) });
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -89,7 +99,7 @@ export default function ComparePage() {
 
         <SvgTray />
 
-        {items.length === 1 && a && (
+        {comparing && items.length === 1 && a && (
           <>
             <p className="text-base text-muted-foreground">
               Add another SVG to compare it with <span className="font-mono text-foreground">{a.name}</span>.
@@ -98,9 +108,19 @@ export default function ComparePage() {
           </>
         )}
 
-        {a && b && <CompareView a={a} b={b} others={items.filter(i => i.id !== a.id && i.id !== b.id)} />}
+        {comparing && a && b && <CompareView a={a} b={b} others={items.filter(i => i.id !== a.id && i.id !== b.id)} />}
 
-        <AllVsBaseGrid />
+        {comparing && <AllVsBaseGrid />}
+
+        {!comparing && a && (
+          <AddedIconView
+            key={a.id}
+            item={a}
+            counterpart={counterpart}
+            candidates={items}
+            onCompareWith={c => compareItems(c.id, a.id)}
+          />
+        )}
       </main>
 
       {pasteOpen && <PasteDialog onAdd={addItems} onClose={() => setPasteOpen(false)} />}

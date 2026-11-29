@@ -30,13 +30,22 @@ interface AddedIconViewProps {
   counterpart?: SvgItem | null;
   /** Icons that can be picked as A for "Compare with…" (e.g. uploads) */
   candidates?: SvgItem[];
+  /** Compare with a picked candidate elsewhere (as A) instead of in this view */
+  onCompareWith?: (candidate: SvgItem) => void;
   /** Load a file from the base branch for "Compare with…"; the field is hidden without it */
   fetchBaseFile?: (path: string) => Promise<string>;
   /** Directory of the icon in the repo, for the suggested base-branch path */
   dir?: string;
 }
 
-export default function AddedIconView({ item, counterpart, candidates = [], fetchBaseFile, dir }: AddedIconViewProps) {
+export default function AddedIconView({
+  item,
+  counterpart,
+  candidates = [],
+  onCompareWith,
+  fetchBaseFile,
+  dir,
+}: AddedIconViewProps) {
   const analysis = useSvgAnalysis(item.content, item.name, item.variant);
   const [compareWith, setCompareWith] = useState<SvgItem | null>(null);
   const kind = guideKindFor(item.name);
@@ -202,7 +211,7 @@ export default function AddedIconView({ item, counterpart, candidates = [], fetc
                   value=""
                   onChange={e => {
                     const picked = otherCandidates.find(c => c.id === e.target.value);
-                    if (picked) setCompareWith(picked);
+                    if (picked) (onCompareWith ?? setCompareWith)(picked);
                   }}
                   className={SELECT_CLASS}
                 >

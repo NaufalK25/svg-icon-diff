@@ -28,6 +28,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<SvgItem[]>([]);
   const [baseId, setBaseIdState] = useState<string | null>(null);
   const [compareId, setCompareIdState] = useState<string | null>(null);
+  const [compareMode, setCompareMode] = useState<'compare' | 'new'>('compare');
   const nextId = useRef(0);
 
   // localStorage only exists in the browser, so saved values load after hydration
@@ -149,6 +150,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCompareIdState(id);
   };
 
+  const compareItems = (aId: string, bId: string) => {
+    setBaseIdState(aId);
+    setCompareIdState(bId);
+    setCompareMode('compare');
+  };
+
   const swap = () => {
     setBaseIdState(compareId);
     setCompareIdState(baseId);
@@ -163,6 +170,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     items,
     baseId,
     compareId,
+    compareMode,
+    setCompareMode,
     setTheme,
     setToken,
     signIn,
@@ -174,6 +183,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     clearItems,
     setBaseId,
     setCompareId,
+    compareItems,
     swap,
   };
 
