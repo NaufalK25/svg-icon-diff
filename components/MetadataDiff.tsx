@@ -117,7 +117,7 @@ function MetadataTable({
       a: diff ? (
         <span className="text-muted-foreground">
           {diff.changed === 0
-            ? `No visual change at ${BADGE_DIFF_SIZE}px: only the code changed`
+            ? `No pixel change at ${BADGE_DIFF_SIZE}px: only the code changed`
             : `${diff.changed} of ${diff.total} pixels changed at ${BADGE_DIFF_SIZE}px`}
         </span>
       ) : (

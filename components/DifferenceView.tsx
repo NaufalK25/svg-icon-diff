@@ -98,7 +98,7 @@ export default function DifferenceView({ a, b, settings }: DifferenceViewProps) 
                   (of {CANVAS})
                 </>
               ) : (
-                'No visual change'
+                'No pixel change'
               )}
             </span>
           </>

@@ -116,7 +116,7 @@ export default function UpdatedCard({ change, thumbSize, error, onVisible, onRet
                 className={`text-sm font-semibold ${change.diff.changed === 0 ? 'text-success' : 'text-foreground'}`}
                 title={
                   change.diff.changed === 0
-                    ? 'No visual change at 32px: only the code changed'
+                    ? 'No pixel change at 32px: only the code changed'
                     : `${change.diff.changed} of ${change.diff.total} pixels changed at 32px`
                 }
               >

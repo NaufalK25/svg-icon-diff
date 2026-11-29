@@ -5,13 +5,14 @@ import { ArrowUpDown } from 'lucide-react';
 import { SELECT_CLASS, tabClass } from './ui';
 
 export type PrCase = 'all' | 'added' | 'updated';
-export type PrSort = 'path' | 'change' | 'size';
+export type PrSort = 'path' | 'name' | 'change' | 'size';
 
 export const THUMB_SIZES = [16, 24, 32, 64];
 
 const SORTS: { value: PrSort; label: string }[] = [
   { value: 'path', label: 'Path' },
-  { value: 'change', label: 'Visual change' },
+  { value: 'name', label: 'Name' },
+  { value: 'change', label: 'Pixel change' },
   { value: 'size', label: 'Size change' },
 ];
 

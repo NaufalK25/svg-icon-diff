@@ -74,6 +74,10 @@ function prFromLocation(): { url: string | null; ref: PrRef | null; file: string
 function sortChanges(changes: PrSvgChange[], sort: PrSort): PrSvgChange[] {
   const byPath = (a: PrSvgChange, b: PrSvgChange) => a.path.localeCompare(b.path);
   if (sort === 'path') return [...changes].sort(byPath);
+  if (sort === 'name') {
+    const name = (c: PrSvgChange) => c.path.slice(c.path.lastIndexOf('/') + 1);
+    return [...changes].sort((a, b) => name(a).localeCompare(name(b)) || byPath(a, b));
+  }
   return [...changes].sort((a, b) => sortValue(a, sort) - sortValue(b, sort) || byPath(a, b));
 }
 

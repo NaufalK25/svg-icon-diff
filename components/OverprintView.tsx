@@ -17,7 +17,7 @@ import { NOTICE_WARNING, SEGMENT_GROUP } from './ui';
 const FIT_RESOLUTION = 256;
 
 function Swatch({ className }: { className: string }) {
-  return <span className={`inline-block h-3 w-3 shrink-0 rounded-[2px] ring-1 ring-border ${className}`} aria-hidden />;
+  return <span className={`inline-block h-3 w-3 shrink-0 rounded-xs ring-1 ring-border ${className}`} aria-hidden />;
 }
 
 interface OverprintViewProps {
@@ -93,7 +93,7 @@ export default function OverprintView({ a, b, settings, labels }: OverprintViewP
             hiddenInner ? (
               'No change to the outline'
             ) : (
-              'No visual change'
+              'No pixel change'
             )
           ) : (
             <>
