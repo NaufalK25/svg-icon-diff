@@ -48,6 +48,31 @@ export type PrSvgChange =
       diff?: PixelDiffResult;
     };
 
+/** What a PR review shows: every change (merge base → head), one commit (parent → commit), or one force push
+ *  (head before → head after) */
+export type PrRange =
+  { kind: 'all' } | { kind: 'commit'; sha: string } | { kind: 'push'; before: string; after: string };
+
+export interface PrCommit {
+  sha: string;
+  parent: string | null;
+  message: string;
+  date: string;
+}
+
+export interface PrForcePush {
+  /** The head before the push; null when GitHub doesn't say (no token, or the commit is gone) */
+  before: string | null;
+  after: string;
+  date: string;
+  actor: string;
+}
+
+export interface PrHistory {
+  commits: PrCommit[];
+  pushes: PrForcePush[];
+}
+
 export interface PullRequestInfo {
   owner: string;
   repo: string;
@@ -56,7 +81,9 @@ export interface PullRequestInfo {
   author: string;
   state: 'open' | 'closed' | 'merged';
   baseSha: string;
+  /** The Before side: the merge base, or the start of the range shown */
   mergeBaseSha: string;
+  /** The After side: the head, or the end of the range shown */
   headSha: string;
   /** "owner/repo" of the head branch, which differs from the base repo for forks */
   headRepo: string;

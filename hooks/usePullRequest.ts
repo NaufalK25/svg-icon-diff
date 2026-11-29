@@ -3,15 +3,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAppContext } from '@/context/AppContext';
-import type { PrSvgChange, PullRequestInfo } from '@/types/diff';
+import type { PrHistory, PrRange, PrSvgChange, PullRequestInfo } from '@/types/diff';
 import { folderVariantPath } from '@/utils/folderLint';
 import {
   createLimiter,
   fetchFile,
+  fetchPrHistory,
   fetchPullRequest,
+  fetchRangeChanges,
   FileNotFoundError,
   PrInputError,
   type PrRef,
+  type PullRequestData,
+  rangeKey,
 } from '@/utils/githubPr';
 import { DEFAULT_THRESHOLD, diffPixels } from '@/utils/pixelDiff';
 import { rasterize } from '@/utils/rasterize';
@@ -22,7 +26,12 @@ export const BADGE_DIFF_SIZE = 32;
 // Shared by every card so a large PR never has more than 6 downloads in flight
 const limit = createLimiter(6);
 
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
 export interface PullRequestState {
+  /** The PR itself, once loaded */
+  pull: PullRequestInfo | null;
+  /** The PR with the Before and After sides of the range shown; null while that range loads */
   info: PullRequestInfo | null;
   changes: PrSvgChange[];
   otherCount: number;
@@ -32,29 +41,41 @@ export interface PullRequestState {
   error: string | null;
   /** Retrying won't help: an issue, or no such PR */
   inputError: string | null;
+  rangeLoading: boolean;
+  rangeError: string | null;
+  retryRange: () => void;
+  /** Commits and force pushes, to pick a range from; null while loading */
+  history: PrHistory | null;
+  historyError: string | null;
+  retryHistory: () => void;
   /** Per-path download errors */
   fileErrors: Record<string, string>;
   /** Fetch a file's contents (and its pixel diff) if not fetched yet; cards call this once visible.
    *  `retry` fetches again after a failure. */
   loadFile: (path: string, retry?: boolean) => void;
-  /** A file from the base side (merge base), e.g. to compare a new icon with an existing one */
+  /** A file from the Before side, e.g. to compare a new icon with an existing one */
   fetchBaseFile: (path: string) => Promise<string>;
   reload: () => void;
 }
 
-export function usePullRequest(ref: PrRef | null): PullRequestState {
+export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestState {
   const { token, setRateLimit } = useAppContext();
-  const [info, setInfo] = useState<PullRequestInfo | null>(null);
+  const [pr, setPr] = useState<PullRequestData | null>(null);
+  const [view, setView] = useState<PullRequestData | null>(null);
   const [changes, setChanges] = useState<PrSvgChange[]>([]);
-  const [otherCount, setOtherCount] = useState(0);
-  const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
+  const [rangeError, setRangeError] = useState<string | null>(null);
+  const [history, setHistory] = useState<PrHistory | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
   const [reloadKey, setReloadKey] = useState(0);
+  const [rangeReloadKey, setRangeReloadKey] = useState(0);
+  const [historyReloadKey, setHistoryReloadKey] = useState(0);
   const requested = useRef(new Set<string>());
   const refKey = ref ? `${ref.owner}/${ref.repo}#${ref.number}` : null;
+  const shownRange = rangeKey(range);
 
   // Read the token through a ref: a token saved mid-review applies to the next
   // request without reloading the whole PR
@@ -69,37 +90,26 @@ export function usePullRequest(ref: PrRef | null): PullRequestState {
     // No PR selected: back to idle. Without this, a run cancelled because the PR was cleared
     // would leave `loading` on forever, and its error would still be there when the same
     // PR is asked for again
+    setError(null);
+    setInputError(null);
+    setPr(null);
+    setHistory(null);
+    setHistoryError(null);
     if (!ref) {
       setLoading(false);
-      setError(null);
-      setInputError(null);
-      setInfo(null);
-      setChanges([]);
-      setFileErrors({});
       return;
     }
     let cancelled = false;
-    requested.current = new Set();
     setLoading(true);
-    setError(null);
-    setInputError(null);
-    setInfo(null);
-    setChanges([]);
-    setFileErrors({});
-    /* eslint-enable react-hooks/set-state-in-effect */
 
     fetchPullRequest(ref, tokenRef.current || undefined, setRateLimit)
       .then(data => {
-        if (cancelled) return;
-        setInfo(data.info);
-        setChanges(data.changes);
-        setOtherCount(data.otherCount);
-        setTruncated(data.truncated);
+        if (!cancelled) setPr(data);
       })
       .catch(err => {
         if (cancelled) return;
         if (err instanceof PrInputError) setInputError(err.message);
-        else setError(err instanceof Error ? err.message : String(err));
+        else setError(message(err));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -108,6 +118,51 @@ export function usePullRequest(ref: PrRef | null): PullRequestState {
       cancelled = true;
     };
   }, [refKey, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    requested.current = new Set();
+    setFileErrors({});
+    setRangeError(null);
+    if (!pr || range.kind === 'all') {
+      setView(pr);
+      setChanges(pr?.changes ?? []);
+      return;
+    }
+    let cancelled = false;
+    setView(null);
+    setChanges([]);
+    fetchRangeChanges(pr.info, range, tokenRef.current || undefined, setRateLimit)
+      .then(data => {
+        if (cancelled) return;
+        setView(data);
+        setChanges(data.changes);
+      })
+      .catch(err => {
+        if (!cancelled) setRangeError(message(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pr, shownRange, rangeReloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!ref || !pr) return;
+    let cancelled = false;
+    setHistoryError(null);
+    fetchPrHistory(ref, tokenRef.current || undefined, setRateLimit)
+      .then(data => {
+        if (!cancelled) setHistory(data);
+      })
+      .catch(err => {
+        if (!cancelled) setHistoryError(message(err));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pr, historyReloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  const info = view?.info ?? null;
 
   const loadFile = useCallback(
     (path: string, retry = false) => {
@@ -147,15 +202,13 @@ export function usePullRequest(ref: PrRef | null): PullRequestState {
           const [a, b] = await Promise.all([rasterize(before, BADGE_DIFF_SIZE), rasterize(after, BADGE_DIFF_SIZE)]);
           update({ diff: diffPixels(a, b, DEFAULT_THRESHOLD) });
         } catch (err) {
-          console.warn(
-            `[usePullRequest] no pixel diff for ${path}: ${err instanceof Error ? err.message : String(err)}`,
-          );
+          console.warn(`[usePullRequest] no pixel diff for ${path}: ${message(err)}`);
         }
       };
 
       // Stays requested: only an explicit retry tries again, so a missing file isn't fetched in a loop
       work().catch(err => {
-        setFileErrors(prev => ({ ...prev, [path]: err instanceof Error ? err.message : String(err) }));
+        setFileErrors(prev => ({ ...prev, [path]: message(err) }));
       });
     },
     [info, changes, setRateLimit],
@@ -172,15 +225,24 @@ export function usePullRequest(ref: PrRef | null): PullRequestState {
   );
 
   const reload = useCallback(() => setReloadKey(k => k + 1), []);
+  const retryRange = useCallback(() => setRangeReloadKey(k => k + 1), []);
+  const retryHistory = useCallback(() => setHistoryReloadKey(k => k + 1), []);
 
   return {
+    pull: pr?.info ?? null,
     info,
     changes,
-    otherCount,
-    truncated,
+    otherCount: view?.otherCount ?? 0,
+    truncated: view?.truncated ?? false,
     loading,
     error,
     inputError,
+    rangeLoading: !!pr && !view && !rangeError,
+    rangeError,
+    retryRange,
+    history,
+    historyError,
+    retryHistory,
     fileErrors,
     loadFile,
     fetchBaseFile,

@@ -9,6 +9,7 @@ import Header from '@/components/Header';
 import PrCaseTabs, { type PrCase, type PrSort } from '@/components/PrCaseTabs';
 import PrFileGrid from '@/components/PrFileGrid';
 import PrFileView from '@/components/PrFileView';
+import PrRangeSelect from '@/components/PrRangeSelect';
 import PrSummary from '@/components/PrSummary';
 import PrUrlInput from '@/components/PrUrlInput';
 import SkeletonGrid from '@/components/SkeletonGrid';
@@ -17,19 +18,26 @@ import { byteSize } from '@/components/UpdatedCard';
 import { GITHUB_SIGN_IN_ENABLED, useAppContext } from '@/context/AppContext';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { usePullRequest } from '@/hooks/usePullRequest';
-import type { PrSvgChange } from '@/types/diff';
-import { MAX_PR_FILES, parseIssueUrl, parsePrUrl, prInputError, type PrRef, prUrl } from '@/utils/githubPr';
+import type { PrRange, PrSvgChange } from '@/types/diff';
+import {
+  ALL_CHANGES,
+  MAX_PR_FILES,
+  parseIssueUrl,
+  parsePrUrl,
+  prInputError,
+  type PrRef,
+  prUrl,
+  rangeFromParams,
+  rangeParam,
+} from '@/utils/githubPr';
 
 // Below this many API calls left (and no token), suggest adding one before reviews start failing
 const LOW_RATE_LIMIT = 10;
 // Stable empty list, so a hidden section doesn't change the memo dependencies every render
 const NONE: PrSvgChange[] = [];
 
-const EMPTY_MESSAGE: Record<PrCase, string> = {
-  all: 'No added or updated SVG files in this pull request.',
-  added: 'No added SVG files in this pull request.',
-  updated: 'No updated SVG files in this pull request.',
-};
+const CASE_WORDS: Record<PrCase, string> = { all: 'added or updated', added: 'added', updated: 'updated' };
+const RANGE_WORDS: Record<PrRange['kind'], string> = { all: 'pull request', commit: 'commit', push: 'force push' };
 
 /** Sort key; files whose numbers aren't known yet sort last */
 function sortValue(change: PrSvgChange, sort: PrSort): number {
@@ -42,23 +50,25 @@ function sortValue(change: PrSvgChange, sort: PrSort): number {
   return -Math.abs(byteSize(change.after) - byteSize(change.before));
 }
 
-// Shareable link: /pr/owner/repo/123?file=icons/file_type_x.svg
-function prLocation(ref: PrRef, file: string | null): string {
+// Shareable link: /pr/owner/repo/123?commit=<sha>&file=icons/file_type_x.svg
+function prLocation(ref: PrRef, file: string | null, range: PrRange): string {
   const path = `/pr/${[ref.owner, ref.repo, String(ref.number)].map(encodeURIComponent).join('/')}`;
-  return file ? `${path}?file=${encodeURIComponent(file).replaceAll('%2F', '/')}` : path;
+  const query = [rangeParam(range), file && `file=${encodeURIComponent(file).replaceAll('%2F', '/')}`].filter(Boolean);
+  return query.length ? `${path}?${query.join('&')}` : path;
 }
 
 /** The PR named by the location: /pr/owner/repo/123, or the older /pr?url=… links */
-function prFromLocation(): { url: string | null; ref: PrRef | null; file: string | null } {
+function prFromLocation(): { url: string | null; ref: PrRef | null; file: string | null; range: PrRange } {
   const params = new URLSearchParams(window.location.search);
   const file = params.get('file');
+  const range = rangeFromParams(params);
   const [owner, repo, number] = window.location.pathname.split('/').slice(2).map(decodeURIComponent);
   if (owner && repo && number) {
     const url = `https://github.com/${owner}/${repo}/pull/${number}`;
-    return { url, ref: parsePrUrl(url), file };
+    return { url, ref: parsePrUrl(url), file, range };
   }
   const url = params.get('url');
-  return { url, ref: url ? parsePrUrl(url) : null, file };
+  return { url, ref: url ? parsePrUrl(url) : null, file, range };
 }
 
 function sortChanges(changes: PrSvgChange[], sort: PrSort): PrSvgChange[] {
@@ -78,7 +88,8 @@ export default function PrReviewPage() {
   const [tokenInputOpen, setTokenInputOpen] = useState(false);
   // Shown under the input; never together with the error box
   const [inputError, setInputError] = useState<string | null>(null);
-  const pr = usePullRequest(prRef);
+  const [range, setRange] = useState<PrRange>(ALL_CHANGES);
+  const pr = usePullRequest(prRef, range);
 
   // The input can't be reviewed: show why under it and drop whatever the page showed before,
   // so an old PR or error box never sits next to the new message
@@ -86,19 +97,21 @@ export default function PrReviewPage() {
     setInputError(message);
     setPrRef(null);
     setOpenPath(null);
+    setRange(ALL_CHANGES);
     history.replaceState(null, '', '/pr');
   }, []);
 
   const applyUrl = useCallback(() => {
-    const { url, ref, file } = prFromLocation();
+    const { url, ref, file, range } = prFromLocation();
     setInput(url ?? '');
     setInputError(null);
     setPrRef(ref);
     setOpenPath(ref ? file : null);
+    setRange(range);
     if (url && !ref) rejectInput(prInputError(parseIssueUrl(url)));
     // Older ?url= links switch to the short form
     else if (ref && new URLSearchParams(window.location.search).has('url')) {
-      history.replaceState(history.state, '', prLocation(ref, file));
+      history.replaceState(history.state, '', prLocation(ref, file, range));
     }
   }, [rejectInput]);
 
@@ -129,14 +142,21 @@ export default function PrReviewPage() {
     setInputError(null);
     setOpenPath(null);
     setFilter('all');
+    setRange(ALL_CHANGES);
     // Same PR again: reload it, e.g. after new commits were pushed
     if (prRef && prUrl(prRef) === prUrl(ref)) {
       pr.reload();
-      history.replaceState(null, '', prLocation(ref, null));
+      history.replaceState(null, '', prLocation(ref, null, ALL_CHANGES));
     } else {
       setPrRef(ref);
-      history.pushState(null, '', prLocation(ref, null));
+      history.pushState(null, '', prLocation(ref, null, ALL_CHANGES));
     }
+  };
+
+  const changeRange = (next: PrRange) => {
+    if (!prRef) return;
+    setRange(next);
+    history.replaceState(history.state, '', prLocation(prRef, null, next));
   };
 
   // Every file shown gets its own history entry. fileDepth counts the entries back to the grid;
@@ -145,9 +165,9 @@ export default function PrReviewPage() {
     (path: string, fileDepth: number | undefined) => {
       if (!prRef) return;
       setOpenPath(path);
-      history.pushState({ fileDepth }, '', prLocation(prRef, path));
+      history.pushState({ fileDepth }, '', prLocation(prRef, path, range));
     },
-    [prRef],
+    [prRef, range],
   );
   const openFile = useCallback((path: string) => showFile(path, 1), [showFile]);
   const stepFile = useCallback(
@@ -188,8 +208,8 @@ export default function PrReviewPage() {
       return;
     }
     setOpenPath(null);
-    if (prRef) history.replaceState(null, '', prLocation(prRef, null));
-  }, [prRef]);
+    if (prRef) history.replaceState(null, '', prLocation(prRef, null, range));
+  }, [prRef, range]);
 
   const lowRateLimit = !token && rateLimit !== null && rateLimit.remaining < LOW_RATE_LIMIT;
 
@@ -245,46 +265,73 @@ export default function PrReviewPage() {
         ) : pr.loading ? (
           <SkeletonGrid message="Loading the pull request from GitHub…" />
         ) : (
-          pr.info && (
+          pr.pull && (
             <>
-              <PrSummary info={pr.info} />
-              <PrCaseTabs
-                active={filter}
-                counts={{ all: pr.changes.length, added: added.length, updated: updated.length }}
-                onChange={setFilter}
-                sort={sort}
-                onSortChange={setSort}
-                thumbSize={thumbSize}
-                onThumbSizeChange={setThumbSize}
-              />
-              {pr.truncated && (
-                <p className={NOTICE_WARNING}>
-                  This PR changes more than {MAX_PR_FILES} files. GitHub only lists the first {MAX_PR_FILES}, so some
-                  SVGs may be missing.
-                </p>
-              )}
-              {navChanges.length === 0 && <p className={EMPTY_STATE}>{EMPTY_MESSAGE[filter]}</p>}
-              <PrFileGrid
-                title="Added"
-                changes={shownAdded}
-                thumbSize={thumbSize}
-                fileErrors={pr.fileErrors}
-                loadFile={pr.loadFile}
-                onOpen={openFile}
-              />
-              <PrFileGrid
-                title="Updated"
-                changes={shownUpdated}
-                thumbSize={thumbSize}
-                fileErrors={pr.fileErrors}
-                loadFile={pr.loadFile}
-                onOpen={openFile}
-              />
-              {pr.otherCount > 0 && (
-                <p className="border-t border-border pt-4 text-xs text-muted-foreground">
-                  {pr.otherCount} other SVG change{pr.otherCount === 1 ? '' : 's'} not shown (removed or renamed without
-                  changes)
-                </p>
+              <div className="space-y-3">
+                <PrSummary info={pr.info ?? pr.pull} range={range} />
+                <PrRangeSelect
+                  range={range}
+                  history={pr.history}
+                  error={pr.historyError}
+                  onRetry={pr.retryHistory}
+                  onChange={changeRange}
+                />
+              </div>
+              {pr.rangeError ? (
+                <ErrorState
+                  title={`Error loading the changes of this ${RANGE_WORDS[range.kind]}`}
+                  error={pr.rangeError}
+                  onRetry={pr.retryRange}
+                  onAddToken={() => setTokenInputOpen(true)}
+                />
+              ) : pr.rangeLoading ? (
+                <SkeletonGrid message={`Loading the changes of this ${RANGE_WORDS[range.kind]}…`} />
+              ) : (
+                <>
+                  <PrCaseTabs
+                    active={filter}
+                    counts={{ all: pr.changes.length, added: added.length, updated: updated.length }}
+                    onChange={setFilter}
+                    sort={sort}
+                    onSortChange={setSort}
+                    thumbSize={thumbSize}
+                    onThumbSizeChange={setThumbSize}
+                  />
+                  {pr.truncated && (
+                    <p className={NOTICE_WARNING}>
+                      {range.kind === 'all'
+                        ? `This PR changes more than ${MAX_PR_FILES} files. GitHub only lists the first ${MAX_PR_FILES}, so some SVGs may be missing.`
+                        : 'GitHub lists only the first 300 files of a commit or comparison, so some SVGs may be missing.'}
+                    </p>
+                  )}
+                  {navChanges.length === 0 && (
+                    <p className={EMPTY_STATE}>
+                      No {CASE_WORDS[filter]} SVG files in this {RANGE_WORDS[range.kind]}.
+                    </p>
+                  )}
+                  <PrFileGrid
+                    title="Added"
+                    changes={shownAdded}
+                    thumbSize={thumbSize}
+                    fileErrors={pr.fileErrors}
+                    loadFile={pr.loadFile}
+                    onOpen={openFile}
+                  />
+                  <PrFileGrid
+                    title="Updated"
+                    changes={shownUpdated}
+                    thumbSize={thumbSize}
+                    fileErrors={pr.fileErrors}
+                    loadFile={pr.loadFile}
+                    onOpen={openFile}
+                  />
+                  {pr.otherCount > 0 && (
+                    <p className="border-t border-border pt-4 text-xs text-muted-foreground">
+                      {pr.otherCount} other SVG change{pr.otherCount === 1 ? '' : 's'} not shown (removed or renamed
+                      without changes)
+                    </p>
+                  )}
+                </>
               )}
             </>
           )

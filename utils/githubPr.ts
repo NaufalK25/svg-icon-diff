@@ -1,4 +1,4 @@
-import type { PrSvgChange, PullRequestInfo } from '@/types/diff';
+import type { PrForcePush, PrHistory, PrRange, PrSvgChange, PullRequestInfo } from '@/types/diff';
 import type { GitHubRateLimit } from '@/types/icon';
 
 const API = 'https://api.github.com';
@@ -6,6 +6,35 @@ const RAW = 'https://raw.githubusercontent.com';
 const PER_PAGE = 100;
 /** GitHub's /pulls/{n}/files lists at most this many files */
 export const MAX_PR_FILES = 3000;
+/** A commit or a comparison lists at most this many files without paging */
+const MAX_LISTED_FILES = 300;
+const MAX_TIMELINE_PAGES = 10;
+
+export const ALL_CHANGES: PrRange = { kind: 'all' };
+
+/** A stable key for a range, e.g. for a <select> value */
+export function rangeKey(range: PrRange): string {
+  if (range.kind === 'commit') return `commit:${range.sha}`;
+  if (range.kind === 'push') return `push:${range.before}..${range.after}`;
+  return 'all';
+}
+
+const SHA = /^[0-9a-f]{7,40}$/i;
+
+/** The range in a review link: ?commit=<sha> or ?push=<before>..<after>; every change otherwise */
+export function rangeFromParams(params: URLSearchParams): PrRange {
+  const commit = params.get('commit');
+  if (commit && SHA.test(commit)) return { kind: 'commit', sha: commit };
+  const [before, after, ...rest] = params.get('push')?.split('..') ?? [];
+  if (before && after && !rest.length && SHA.test(before) && SHA.test(after)) return { kind: 'push', before, after };
+  return ALL_CHANGES;
+}
+
+export function rangeParam(range: PrRange): string | null {
+  if (range.kind === 'commit') return `commit=${range.sha}`;
+  if (range.kind === 'push') return `push=${range.before}..${range.after}`;
+  return null;
+}
 
 export interface PrRef {
   owner: string;
@@ -96,6 +125,8 @@ interface GhFile {
   status: 'added' | 'removed' | 'modified' | 'renamed' | 'copied' | 'changed' | 'unchanged';
   changes: number;
   previous_filename?: string;
+  /** Blob SHA of the file's new content */
+  sha?: string;
 }
 
 export interface PullRequestData {
@@ -167,9 +198,6 @@ export async function fetchPullRequest(
     if (batch.length < PER_PAGE) break;
   }
 
-  const svgs = files.filter(f => f.filename.toLowerCase().endsWith('.svg'));
-  const changes = svgs.map(toChange).filter((c): c is PrSvgChange => c !== null);
-
   return {
     info: {
       owner: ref.owner,
@@ -184,10 +212,179 @@ export async function fetchPullRequest(
       // A deleted fork has no head repo; its commits stay reachable by SHA in the base repo
       headRepo: pull.head.repo?.full_name ?? pull.base.repo.full_name,
     },
-    changes,
-    otherCount: svgs.length - changes.length,
+    ...svgChanges(files),
     truncated: files.length >= MAX_PR_FILES || pull.changed_files > files.length,
   };
+}
+
+function svgChanges(files: GhFile[]): Pick<PullRequestData, 'changes' | 'otherCount'> {
+  const svgs = files.filter(f => f.filename.toLowerCase().endsWith('.svg'));
+  const changes = svgs.map(toChange).filter((c): c is PrSvgChange => c !== null);
+  return { changes, otherCount: svgs.length - changes.length };
+}
+
+/**
+ * The files that differ between two heads, from each head's comparison with the PR's base. The API can't
+ * compare two commits directly (only through their merge base), which is wrong after a rebase.
+ */
+function filesBetween(before: GhFile[], after: GhFile[]): GhFile[] {
+  const was = new Map(before.map(f => [f.filename, f]));
+  const now = new Map(after.map(f => [f.filename, f]));
+  // A path missing from one list is there as the base has it
+  const inBase = (f: GhFile) => f.status !== 'added' && f.status !== 'renamed';
+  const files: GhFile[] = [];
+  for (const path of new Set([...was.keys(), ...now.keys()])) {
+    const a = was.get(path);
+    const b = now.get(path);
+    const existedBefore = a ? a.status !== 'removed' : inBase(b!);
+    const existsAfter = b ? b.status !== 'removed' : inBase(a!);
+    if (existedBefore === existsAfter && (a?.sha ?? null) === (b?.sha ?? null)) continue;
+    if (!existedBefore && !existsAfter) continue;
+    if (!existedBefore && b?.status === 'renamed' && !a) {
+      files.push({ filename: path, status: 'renamed', changes: 1, previous_filename: b.previous_filename });
+    } else {
+      const status = !existedBefore ? 'added' : existsAfter ? 'modified' : 'removed';
+      files.push({ filename: path, status, changes: 1 });
+    }
+  }
+  return files;
+}
+
+/** The changes of one commit or one force push. Both sides are read from the base repo, which keeps every
+ *  commit a PR has had, even force-pushed ones. */
+export async function fetchRangeChanges(
+  info: PullRequestInfo,
+  range: Exclude<PrRange, { kind: 'all' }>,
+  token: string | undefined,
+  onRateLimit: OnRateLimit,
+): Promise<PullRequestData> {
+  const repo = `${info.owner}/${info.repo}`;
+  const base = `/repos/${repo}`;
+
+  if (range.kind === 'commit') {
+    const commit = await api<{ parents: { sha: string }[]; files?: GhFile[] }>(
+      `${base}/commits/${range.sha}`,
+      token,
+      onRateLimit,
+    );
+    const parent = commit.parents[0]?.sha;
+    if (!parent) throw new Error(`Commit ${range.sha.slice(0, 7)} has no parent to compare with`);
+    const files = commit.files ?? [];
+    return {
+      info: { ...info, mergeBaseSha: parent, headSha: range.sha, headRepo: repo },
+      ...svgChanges(files),
+      truncated: files.length >= MAX_LISTED_FILES,
+    };
+  }
+
+  const [before, after] = await Promise.all(
+    [range.before, range.after].map(sha =>
+      api<{ files?: GhFile[] }>(`${base}/compare/${info.baseSha}...${sha}`, token, onRateLimit).then(
+        c => c.files ?? [],
+      ),
+    ),
+  );
+  return {
+    info: { ...info, mergeBaseSha: range.before, headSha: range.after, headRepo: repo },
+    ...svgChanges(filesBetween(before, after)),
+    truncated: before.length >= MAX_LISTED_FILES || after.length >= MAX_LISTED_FILES,
+  };
+}
+
+interface GhTimelineEvent {
+  event: string;
+  sha?: string;
+  message?: string;
+  parents?: { sha: string }[];
+  committer?: { date: string };
+  commit_id?: string | null;
+  created_at?: string;
+  actor?: { login: string } | null;
+}
+
+const FORCE_PUSHES_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      timelineItems(itemTypes: [HEAD_REF_FORCE_PUSHED_EVENT], last: 100) {
+        nodes { ... on HeadRefForcePushedEvent { createdAt actor { login } beforeCommit { oid } afterCommit { oid } } }
+      }
+    }
+  }
+}`;
+
+interface GqlForcePush {
+  createdAt: string;
+  actor: { login: string } | null;
+  beforeCommit: { oid: string } | null;
+  afterCommit: { oid: string } | null;
+}
+
+// GraphQL needs a token, and has its own rate limit, so it isn't reported to onRateLimit
+async function fetchForcePushes({ owner, repo, number }: PrRef, token: string): Promise<PrForcePush[]> {
+  const res = await fetch(`${API}/graphql`, {
+    method: 'POST',
+    headers: { ...headersFor(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: FORCE_PUSHES_QUERY, variables: { owner, repo, number } }),
+  });
+  if (!res.ok) throw new Error(`GitHub ${res.status}`);
+  const body: {
+    data?: { repository?: { pullRequest?: { timelineItems: { nodes: GqlForcePush[] } } } };
+    errors?: { message: string }[];
+  } = await res.json();
+  const nodes = body.data?.repository?.pullRequest?.timelineItems.nodes;
+  if (!nodes) throw new Error(body.errors?.[0]?.message ?? 'No force pushes in the response');
+  return nodes.flatMap(n =>
+    n.afterCommit
+      ? [
+          {
+            before: n.beforeCommit?.oid ?? null,
+            after: n.afterCommit.oid,
+            date: n.createdAt,
+            actor: n.actor?.login ?? 'ghost',
+          },
+        ]
+      : [],
+  );
+}
+
+/** The PR's commits and force pushes, oldest first */
+export async function fetchPrHistory(
+  ref: PrRef,
+  token: string | undefined,
+  onRateLimit: OnRateLimit,
+): Promise<PrHistory> {
+  const events: GhTimelineEvent[] = [];
+  for (let page = 1; page <= MAX_TIMELINE_PAGES; page++) {
+    const batch = await api<GhTimelineEvent[]>(
+      `/repos/${ref.owner}/${ref.repo}/issues/${ref.number}/timeline?per_page=${PER_PAGE}&page=${page}`,
+      token,
+      onRateLimit,
+    );
+    events.push(...batch);
+    if (batch.length < PER_PAGE) break;
+  }
+
+  const commits = events.flatMap(e =>
+    e.event === 'committed' && e.sha
+      ? [{ sha: e.sha, parent: e.parents?.[0]?.sha ?? null, message: e.message ?? '', date: e.committer?.date ?? '' }]
+      : [],
+  );
+  // REST names only the head after each force push, so the one before is the previous force push's head:
+  // exact unless commits were pushed in between. GraphQL knows it, but needs a token
+  const restPushes = events.filter(e => e.event === 'head_ref_force_pushed' && e.commit_id);
+  let pushes: PrForcePush[] = restPushes.map((e, i) => ({
+    before: i > 0 ? restPushes[i - 1].commit_id! : null,
+    after: e.commit_id!,
+    date: e.created_at ?? '',
+    actor: e.actor?.login ?? 'ghost',
+  }));
+  if (token && pushes.length > 0) {
+    pushes = await fetchForcePushes(ref, token).catch(err => {
+      console.warn(`[fetchPrHistory] force pushes from GraphQL failed: ${err instanceof Error ? err.message : err}`);
+      return pushes;
+    });
+  }
+  return { commits, pushes };
 }
 
 const encodePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');

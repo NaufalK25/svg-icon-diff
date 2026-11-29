@@ -2,7 +2,7 @@
 
 import { ExternalLink, GitFork } from 'lucide-react';
 
-import type { PullRequestInfo } from '@/types/diff';
+import type { PrRange, PullRequestInfo } from '@/types/diff';
 import { prUrl } from '@/utils/githubPr';
 
 import { CHIP } from './ui';
@@ -15,11 +15,19 @@ const STATE_CLASS: Record<PullRequestInfo['state'], string> = {
 
 const short = (sha: string) => sha.slice(0, 7);
 
+const SIDES: Record<PrRange['kind'], { before: string; after: string; title: string }> = {
+  all: { before: 'base', after: 'head', title: 'Changes are shown against the merge base' },
+  commit: { before: 'parent', after: 'commit', title: 'Changes made by this commit' },
+  push: { before: 'before', after: 'after', title: 'Changes made by this force push' },
+};
+
 interface PrSummaryProps {
   info: PullRequestInfo;
+  range: PrRange;
 }
 
-export default function PrSummary({ info }: PrSummaryProps) {
+export default function PrSummary({ info, range }: PrSummaryProps) {
+  const sides = SIDES[range.kind];
   const baseRepo = `${info.owner}/${info.repo}`;
   const fork = info.headRepo !== baseRepo;
 
@@ -38,8 +46,8 @@ export default function PrSummary({ info }: PrSummaryProps) {
           <ExternalLink className="h-3.5 w-3.5" />
         </a>
         <span>@{info.author}</span>
-        <span className="font-mono text-xs" title="Changes are shown against the merge base">
-          base {short(info.mergeBaseSha)} ← head {short(info.headSha)}
+        <span className="font-mono text-xs" title={sides.title}>
+          {sides.before} {short(info.mergeBaseSha)} ← {sides.after} {short(info.headSha)}
         </span>
         {fork && (
           <span className="inline-flex items-center gap-1" title="Head branch is in a fork">
