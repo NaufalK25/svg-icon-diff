@@ -71,6 +71,12 @@ function prFromLocation(): { url: string | null; ref: PrRef | null; file: string
   return { url, ref: url ? parsePrUrl(url) : null, file, range };
 }
 
+// Every word must appear in the path, in any order, so "arrow left" finds icons/arrow-left.svg
+function matchesQuery(change: PrSvgChange, words: string[]): boolean {
+  const path = change.path.toLowerCase();
+  return words.every(word => path.includes(word));
+}
+
 function sortChanges(changes: PrSvgChange[], sort: PrSort): PrSvgChange[] {
   const byPath = (a: PrSvgChange, b: PrSvgChange) => a.path.localeCompare(b.path);
   if (sort === 'path') return [...changes].sort(byPath);
@@ -87,6 +93,7 @@ export default function PrReviewPage() {
   const [prRef, setPrRef] = useState<PrRef | null>(null);
   const [openPath, setOpenPath] = useState<string | null>(null);
   const [filter, setFilter] = useState<PrCase>('all');
+  const [query, setQuery] = useState('');
   const [sort, setSort] = useState<PrSort>('path');
   const [thumbSize, setThumbSize] = useLocalStorage<number>('prThumbSize', 32);
   const [tokenInputOpen, setTokenInputOpen] = useState(false);
@@ -146,6 +153,7 @@ export default function PrReviewPage() {
     setInputError(null);
     setOpenPath(null);
     setFilter('all');
+    setQuery('');
     setRange(ALL_CHANGES);
     // Same PR again: reload it, e.g. after new commits were pushed
     if (prRef && prUrl(prRef) === prUrl(ref)) {
@@ -182,21 +190,26 @@ export default function PrReviewPage() {
     [showFile],
   );
 
+  const trimmedQuery = query.trim();
+  const matched = useMemo(() => {
+    const words = trimmedQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    return words.length ? pr.changes.filter(c => matchesQuery(c, words)) : pr.changes;
+  }, [pr.changes, trimmedQuery]);
   const added = useMemo(
     () =>
       sortChanges(
-        pr.changes.filter(c => c.kind === 'added'),
+        matched.filter(c => c.kind === 'added'),
         sort,
       ),
-    [pr.changes, sort],
+    [matched, sort],
   );
   const updated = useMemo(
     () =>
       sortChanges(
-        pr.changes.filter(c => c.kind === 'updated'),
+        matched.filter(c => c.kind === 'updated'),
         sort,
       ),
-    [pr.changes, sort],
+    [matched, sort],
   );
   const shownAdded = filter === 'updated' ? NONE : added;
   const shownUpdated = filter === 'added' ? NONE : updated;
@@ -294,8 +307,11 @@ export default function PrReviewPage() {
                 <>
                   <PrCaseTabs
                     active={filter}
-                    counts={{ all: pr.changes.length, added: added.length, updated: updated.length }}
+                    counts={{ all: matched.length, added: added.length, updated: updated.length }}
                     onChange={setFilter}
+                    query={query}
+                    onQueryChange={setQuery}
+                    searchShortcut={!openPath}
                     sort={sort}
                     onSortChange={setSort}
                     thumbSize={thumbSize}
@@ -310,7 +326,9 @@ export default function PrReviewPage() {
                   )}
                   {navChanges.length === 0 && (
                     <p className={EMPTY_STATE}>
-                      No {CASE_WORDS[filter]} SVG files in this {RANGE_WORDS[range.kind]}.
+                      {trimmedQuery
+                        ? `No ${CASE_WORDS[filter]} SVG files match “${trimmedQuery}” in this ${RANGE_WORDS[range.kind]}.`
+                        : `No ${CASE_WORDS[filter]} SVG files in this ${RANGE_WORDS[range.kind]}.`}
                     </p>
                   )}
                   <PrFileGrid

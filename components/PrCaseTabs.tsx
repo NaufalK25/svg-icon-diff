@@ -2,6 +2,7 @@
 
 import { ArrowUpDown } from 'lucide-react';
 
+import SearchBar from './SearchBar';
 import { SELECT_CLASS, tabClass } from './ui';
 
 export type PrCase = 'all' | 'added' | 'updated';
@@ -20,6 +21,9 @@ interface PrCaseTabsProps {
   active: PrCase;
   counts: Record<PrCase, number>;
   onChange: (value: PrCase) => void;
+  query: string;
+  onQueryChange: (value: string) => void;
+  searchShortcut: boolean;
   sort: PrSort;
   onSortChange: (value: PrSort) => void;
   thumbSize: number;
@@ -30,6 +34,9 @@ export default function PrCaseTabs({
   active,
   counts,
   onChange,
+  query,
+  onQueryChange,
+  searchShortcut,
   sort,
   onSortChange,
   thumbSize,
@@ -59,7 +66,15 @@ export default function PrCaseTabs({
           </button>
         ))}
       </div>
-      <div className="ml-auto flex items-center gap-4 pb-2 text-xs text-muted-foreground">
+      <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2 pb-2 text-xs text-muted-foreground">
+        <SearchBar
+          value={query}
+          onChange={onQueryChange}
+          placeholder='Search by path or name… (press "/")'
+          label="Search files by path or name"
+          shortcut={searchShortcut}
+          className="w-full sm:w-72"
+        />
         <label className="inline-flex items-center gap-1.5">
           <ArrowUpDown className="h-3.5 w-3.5" />
           Sort
