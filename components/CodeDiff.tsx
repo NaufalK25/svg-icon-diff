@@ -70,7 +70,7 @@ interface CodeDiffProps {
 }
 
 export default function CodeDiff({ a, b, labels }: CodeDiffProps) {
-  const [normalize, setNormalize] = useState(true);
+  const [normalize, setNormalize] = useState(false);
   const [view, setView] = useState<'unified' | 'split'>('unified');
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
