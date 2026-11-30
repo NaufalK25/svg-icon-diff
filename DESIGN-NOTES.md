@@ -86,7 +86,8 @@ role is missing, add a token there rather than a one-off.
 | `SEGMENT_GROUP` + `segmentClass`                                                         | pick one of several (modes, sizes)                                |
 | `toggleButtonClass`                                                                      | stand-alone on/off (Grid, Guides, Normalize)                      |
 | `tabClass`                                                                               | tabs and nav; the mark underlines the current one                 |
-| `INPUT_CLASS`, `SELECT_CLASS`                                                            | text fields and selects                                           |
+| `INPUT_CLASS`, `SearchBar`                                                               | text fields; search with "/" to focus and a clear button          |
+| `Dropdown`                                                                               | every pick-from-a-list control; no native `<select>`              |
 | `PANEL`, `CHIP`, `STAGE_LABEL`, `HINT_LIST`                                              | raised panels, status chips, labels on stages, shortcut hints     |
 | `FIELD_ERROR`, `ErrorState`, `NOTICE_*`, `EMPTY_STATE`, `LoadingMessage`, `SkeletonGrid` | states, below                                                     |
 

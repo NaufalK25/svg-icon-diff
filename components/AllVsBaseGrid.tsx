@@ -28,10 +28,11 @@ function VsCard({
     <button
       onClick={onClick}
       aria-pressed={active}
-      className={`flex flex-col items-start gap-2.5 rounded-md border p-3 text-left transition-colors ${active
+      className={`flex flex-col items-start gap-2.5 rounded-md border p-3 text-left transition-colors ${
+        active
           ? 'border-plate-b bg-plate-b-soft shadow-[inset_0_0_0_1px_var(--plate-b)]'
           : 'border-border bg-card hover:border-input'
-        }`}
+      }`}
       title={`${base.name} vs ${item.name}`}
     >
       <div className={`flex items-center gap-2 rounded-sm border border-border px-2.5 py-2 ${THEME_PREVIEW_BG}`}>
@@ -44,8 +45,9 @@ function VsCard({
         <span className="shrink-0 tabular-nums text-muted-foreground">{formatContentSize(item.content)}</span>
       </span>
       <span
-        className={`font-mono text-lg font-semibold leading-none tabular-nums ${!diff ? 'text-muted-foreground' : diff.changed === 0 ? 'text-success' : 'text-foreground'
-          }`}
+        className={`font-mono text-lg font-semibold leading-none tabular-nums ${
+          !diff ? 'text-muted-foreground' : diff.changed === 0 ? 'text-success' : 'text-foreground'
+        }`}
       >
         {diff ? formatChangedPercent(diff.changed, diff.total) : '…'}
       </span>

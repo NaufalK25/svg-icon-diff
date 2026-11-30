@@ -1,21 +1,24 @@
 'use client';
 
-import { ArrowUpDown } from 'lucide-react';
+import { ArrowDownAZ, ArrowDownWideNarrow, ArrowUpDown, Diff, FolderTree } from 'lucide-react';
 
+import Dropdown, { type DropdownOption } from './Dropdown';
 import SearchBar from './SearchBar';
-import { SELECT_CLASS, tabClass } from './ui';
+import { tabClass } from './ui';
 
 export type PrCase = 'all' | 'added' | 'updated';
 export type PrSort = 'path' | 'name' | 'change' | 'size';
 
 export const THUMB_SIZES = [16, 24, 32, 64];
 
-const SORTS: { value: PrSort; label: string }[] = [
-  { value: 'path', label: 'File path' },
-  { value: 'name', label: 'Name' },
-  { value: 'change', label: 'Pixel change' },
-  { value: 'size', label: 'Size change' },
+const SORTS: DropdownOption<PrSort>[] = [
+  { value: 'path', label: 'File path', icon: FolderTree },
+  { value: 'name', label: 'Name', icon: ArrowDownAZ },
+  { value: 'change', label: 'Pixel change', icon: Diff },
+  { value: 'size', label: 'Size change', icon: ArrowDownWideNarrow },
 ];
+
+const THUMB_OPTIONS: DropdownOption<number>[] = THUMB_SIZES.map(s => ({ value: s, label: `${s}px` }));
 
 interface PrCaseTabsProps {
   active: PrCase;
@@ -66,7 +69,7 @@ export default function PrCaseTabs({
           </button>
         ))}
       </div>
-      <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2 pb-2 text-xs text-muted-foreground">
+      <div className="ml-auto flex flex-wrap items-center gap-x-2 gap-y-2 pb-2">
         <SearchBar
           value={query}
           onChange={onQueryChange}
@@ -75,27 +78,15 @@ export default function PrCaseTabs({
           shortcut={searchShortcut}
           className="w-full sm:w-72"
         />
-        <label className="inline-flex items-center gap-1.5">
-          <ArrowUpDown className="h-3.5 w-3.5" />
-          Sort
-          <select value={sort} onChange={e => onSortChange(e.target.value as PrSort)} className={SELECT_CLASS}>
-            {SORTS.map(s => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="inline-flex items-center gap-1.5">
-          Size
-          <select value={thumbSize} onChange={e => onThumbSizeChange(Number(e.target.value))} className={SELECT_CLASS}>
-            {THUMB_SIZES.map(s => (
-              <option key={s} value={s}>
-                {s}px
-              </option>
-            ))}
-          </select>
-        </label>
+        <Dropdown value={sort} onChange={onSortChange} items={SORTS} label="Sort" icon={ArrowUpDown} align="right" />
+        <Dropdown
+          value={thumbSize}
+          onChange={onThumbSizeChange}
+          items={THUMB_OPTIONS}
+          label="Thumbnail size"
+          prefix="Size"
+          align="right"
+        />
       </div>
     </div>
   );

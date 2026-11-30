@@ -7,7 +7,7 @@ import type { PrHistory, PrRange } from '@/types/diff';
 import { ALL_CHANGES, rangeKey } from '@/utils/githubPr';
 
 import { RETRY_CLASS } from './AddedCard';
-import { SELECT_CLASS } from './ui';
+import Dropdown, { type DropdownItem, type DropdownOption } from './Dropdown';
 
 const short = (sha: string) => sha.slice(0, 7);
 const MAX_MESSAGE = 72;
@@ -69,39 +69,30 @@ export default function PrRangeSelect({ range, history, error, onRetry, onChange
   const unlisted = !byKey.has(current);
   if (unlisted) byKey.set(current, range);
 
+  const toItem = (o: Option): DropdownOption<string> => ({
+    value: o.range ? rangeKey(o.range) : '',
+    label: o.label,
+    disabled: !o.range,
+  });
+  const items: DropdownItem<string>[] = [
+    { value: rangeKey(ALL_CHANGES), label: 'All changes' },
+    ...(unlisted ? [{ value: current, label: describe(range) }] : []),
+    ...(commits.length > 0 ? [{ group: `Commits (${commits.length})`, options: commits.map(toItem) }] : []),
+    ...(pushes.length > 0 ? [{ group: `Force pushes (${pushes.length})`, options: pushes.map(toItem) }] : []),
+  ];
+
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-      <label className="inline-flex min-w-0 max-w-full items-center gap-1.5">
-        <GitCommitHorizontal className="h-3.5 w-3.5 shrink-0" />
-        Changes
-        <select
-          value={current}
-          onChange={e => onChange(byKey.get(e.target.value) ?? ALL_CHANGES)}
-          className={`${SELECT_CLASS} min-w-0 max-w-full sm:max-w-md`}
-        >
-          <option value={rangeKey(ALL_CHANGES)}>All changes</option>
-          {unlisted && <option value={current}>{describe(range)}</option>}
-          {!history && !error && <option disabled>Loading commits…</option>}
-          {commits.length > 0 && (
-            <optgroup label={`Commits (${commits.length})`}>
-              {commits.map((o, i) => (
-                <option key={i} value={o.range ? rangeKey(o.range) : ''} disabled={!o.range}>
-                  {o.label}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {pushes.length > 0 && (
-            <optgroup label={`Force pushes (${pushes.length})`}>
-              {pushes.map((o, i) => (
-                <option key={i} value={o.range ? rangeKey(o.range) : ''} disabled={!o.range}>
-                  {o.label}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-      </label>
+      <Dropdown
+        value={current}
+        onChange={key => onChange(byKey.get(key) ?? ALL_CHANGES)}
+        items={items}
+        label="Changes to show"
+        icon={GitCommitHorizontal}
+        prefix="Changes"
+        note={!history && !error ? 'Loading commits…' : undefined}
+        className="max-w-full sm:max-w-md"
+      />
       {error && (
         <p className="inline-flex items-center gap-1 text-destructive" role="alert">
           Couldn&apos;t load commits: {error}

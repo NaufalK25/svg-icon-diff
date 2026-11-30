@@ -10,8 +10,8 @@ import { formatBytes } from '@/utils/formatBytes';
 import { getQualityTier, MAX_QUALITY_SCORE, type QualityTier } from '@/utils/qualityChecks';
 
 import CodeView from './CodeView';
-import { SELECT_CLASS } from './CompareToolbar';
 import CompareView from './CompareView';
+import Dropdown from './Dropdown';
 import { GridPreview, guideKindFor, isLightIcon, svgDataUrl } from './GridPreview';
 import LoadingMessage from './LoadingMessage';
 import QualityChecklist from './QualityChecklist';
@@ -205,24 +205,16 @@ export default function AddedIconView({
           <h3 className={SECTION_TITLE}>Compare with…</h3>
           <div className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-card p-3 text-sm">
             {otherCandidates.length > 0 && (
-              <label className="inline-flex items-center gap-2 text-muted-foreground">
-                Uploaded icon
-                <select
-                  value=""
-                  onChange={e => {
-                    const picked = otherCandidates.find(c => c.id === e.target.value);
-                    if (picked) (onCompareWith ?? setCompareWith)(picked);
-                  }}
-                  className={SELECT_CLASS}
-                >
-                  <option value="">Pick…</option>
-                  {otherCandidates.map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <Dropdown
+                value={null}
+                onChange={id => {
+                  const picked = otherCandidates.find(c => c.id === id);
+                  if (picked) (onCompareWith ?? setCompareWith)(picked);
+                }}
+                items={otherCandidates.map(c => ({ value: c.id, label: c.name }))}
+                label="Compare with an uploaded icon"
+                prefix="Uploaded icon"
+              />
             )}
             {fetchBaseFile && (
               <div className="flex min-w-64 flex-1 items-center gap-2">

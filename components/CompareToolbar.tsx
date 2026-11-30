@@ -4,8 +4,9 @@ import { Grid3x3, Ruler } from 'lucide-react';
 
 import type { Background, CompareMode, RenderSize } from '@/types/diff';
 
+import Dropdown, { type DropdownOption } from './Dropdown';
 import { BACKGROUNDS, type GuideKind } from './GridPreview';
-import { SEGMENT_GROUP, segmentClass, SELECT_CLASS, toggleButtonClass } from './ui';
+import { SEGMENT_GROUP, segmentClass, toggleButtonClass } from './ui';
 
 export interface ViewSettings {
   size: RenderSize;
@@ -35,15 +36,16 @@ export const MODES: { value: CompareMode; label: string }[] = [
   { value: 'overprint', label: 'Overprint' },
 ];
 
-const SIZES: RenderSize[] = [16, 24, 32, 64, 'fit'];
-const ZOOMS = [128, 256, 384, 512, 768];
+const SIZES: DropdownOption<string>[] = ([16, 24, 32, 64, 'fit'] as RenderSize[]).map(s => ({
+  value: String(s),
+  label: s === 'fit' ? 'Fit (vector)' : `${s}px`,
+}));
+const ZOOMS: DropdownOption<number>[] = [128, 256, 384, 512, 768].map(z => ({ value: z, label: `${z}px` }));
 
 /** Item of a segmented control; kept under this name for the views that import it */
 export const toggleClass = segmentClass;
-export { SELECT_CLASS };
 
 const CLUSTER = 'flex items-center gap-1.5';
-const CLUSTER_LABEL = 'text-xs text-muted-foreground';
 
 interface CompareToolbarProps {
   mode: CompareMode;
@@ -76,37 +78,20 @@ export default function CompareToolbar({ mode, onModeChange, settings, onChange 
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 lg:ml-auto">
         <div className={CLUSTER}>
-          <label className={`inline-flex items-center gap-1.5 ${CLUSTER_LABEL}`} title="Render size">
-            <Ruler className="h-3.5 w-3.5" aria-hidden />
-            <span className="sr-only">Render size</span>
-            <select
-              value={String(settings.size)}
-              onChange={e =>
-                onChange({ size: e.target.value === 'fit' ? 'fit' : (Number(e.target.value) as RenderSize) })
-              }
-              className={SELECT_CLASS}
-            >
-              {SIZES.map(s => (
-                <option key={s} value={String(s)}>
-                  {s === 'fit' ? 'Fit (vector)' : `${s}px`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className={`inline-flex items-center gap-1.5 ${CLUSTER_LABEL}`} title="Zoom">
-            Zoom
-            <select
-              value={settings.zoom}
-              onChange={e => onChange({ zoom: Number(e.target.value) })}
-              className={SELECT_CLASS}
-            >
-              {ZOOMS.map(z => (
-                <option key={z} value={z}>
-                  {z}px
-                </option>
-              ))}
-            </select>
-          </label>
+          <Dropdown
+            value={String(settings.size)}
+            onChange={v => onChange({ size: v === 'fit' ? 'fit' : (Number(v) as RenderSize) })}
+            items={SIZES}
+            label="Render size"
+            icon={Ruler}
+          />
+          <Dropdown
+            value={settings.zoom}
+            onChange={zoom => onChange({ zoom })}
+            items={ZOOMS}
+            label="Zoom"
+            prefix="Zoom"
+          />
         </div>
         <div className={SEGMENT_GROUP} role="group" aria-label="Stage background">
           {(Object.keys(BACKGROUNDS) as Background[]).map(b => (

@@ -35,9 +35,6 @@ export const toggleButtonClass = (active: boolean) =>
       : 'border-border text-muted-foreground hover:border-input hover:text-foreground'
   }`;
 
-export const SELECT_CLASS =
-  'h-8 rounded-sm border border-input bg-card px-2 text-xs text-foreground hover:border-muted-foreground';
-
 export const INPUT_CLASS =
   'h-9 rounded-sm border border-input bg-card px-3 text-sm text-foreground placeholder:text-muted-foreground';
 
