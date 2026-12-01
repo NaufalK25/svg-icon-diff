@@ -1,4 +1,6 @@
-import { oauthConfig } from '@/app/api/auth/oauth';
+import { NextResponse } from 'next/server';
+
+import { oauthConfig, setRefreshCookie } from '@/app/api/auth/oauth';
 
 /**
  * Revoke a token from GitHub sign-in, so signing out also ends its access on
@@ -7,11 +9,17 @@ import { oauthConfig } from '@/app/api/auth/oauth';
  * forgets the token either way.
  */
 export async function POST(request: Request) {
+  const reply = (revoked: boolean, status: number) => {
+    const response = NextResponse.json({ revoked }, { status });
+    setRefreshCookie(response, undefined, undefined);
+    return response;
+  };
+
   const config = oauthConfig();
-  if (!config) return Response.json({ revoked: false }, { status: 501 });
+  if (!config) return reply(false, 501);
 
   const body: { token?: unknown } = await request.json().catch(() => ({}));
-  if (typeof body.token !== 'string' || !body.token) return Response.json({ revoked: false }, { status: 400 });
+  if (typeof body.token !== 'string' || !body.token) return reply(false, 400);
 
   const basic = Buffer.from(`${config.clientId}:${config.clientSecret}`).toString('base64');
   const res = await fetch(`https://api.github.com/applications/${config.clientId}/token`, {
@@ -24,5 +32,5 @@ export async function POST(request: Request) {
     body: JSON.stringify({ access_token: body.token }),
   });
   // 404: already revoked, or not a token of this app (e.g. a pasted personal token)
-  return Response.json({ revoked: res.status === 204 }, { status: res.status === 204 ? 200 : res.status });
+  return reply(res.status === 204, res.status === 204 ? 200 : res.status);
 }

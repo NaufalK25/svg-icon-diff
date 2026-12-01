@@ -12,6 +12,7 @@ import {
   fetchPullRequest,
   fetchRangeChanges,
   FileNotFoundError,
+  GitHubAuthError,
   PrInputError,
   type PrRef,
   type PullRequestData,
@@ -59,7 +60,7 @@ export interface PullRequestState {
 }
 
 export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestState {
-  const { token, setRateLimit } = useAppContext();
+  const { token, authReady, renewToken, setRateLimit } = useAppContext();
   const [pr, setPr] = useState<PullRequestData | null>(null);
   const [view, setView] = useState<PullRequestData | null>(null);
   const [changes, setChanges] = useState<PrSvgChange[]>([]);
@@ -84,6 +85,16 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
     tokenRef.current = token;
   }, [token]);
 
+  // A token GitHub turns down is renewed once and the request sent again with the new one
+  const withToken = useCallback(
+    <T>(run: (token: string | undefined) => Promise<T>): Promise<T> =>
+      run(tokenRef.current || undefined).catch(async err => {
+        if (!(err instanceof GitHubAuthError)) throw err;
+        return run((await renewToken()) || undefined);
+      }),
+    [renewToken],
+  );
+
   // Loading state is reset before the request starts
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -99,10 +110,11 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
       setLoading(false);
       return;
     }
-    let cancelled = false;
     setLoading(true);
+    if (!authReady) return;
+    let cancelled = false;
 
-    fetchPullRequest(ref, tokenRef.current || undefined, setRateLimit)
+    withToken(t => fetchPullRequest(ref, t, setRateLimit))
       .then(data => {
         if (!cancelled) setPr(data);
       })
@@ -117,7 +129,7 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
     return () => {
       cancelled = true;
     };
-  }, [refKey, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [refKey, reloadKey, authReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     requested.current = new Set();
@@ -131,7 +143,7 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
     let cancelled = false;
     setView(null);
     setChanges([]);
-    fetchRangeChanges(pr.info, range, tokenRef.current || undefined, setRateLimit)
+    withToken(t => fetchRangeChanges(pr.info, range, t, setRateLimit))
       .then(data => {
         if (cancelled) return;
         setView(data);
@@ -149,7 +161,7 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
     if (!ref || !pr) return;
     let cancelled = false;
     setHistoryError(null);
-    fetchPrHistory(ref, tokenRef.current || undefined, setRateLimit)
+    withToken(t => fetchPrHistory(ref, t, setRateLimit))
       .then(data => {
         if (!cancelled) setHistory(data);
       })
@@ -176,7 +188,7 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
 
       const baseRepo = `${info.owner}/${info.repo}`;
       const get = (repo: string, sha: string, p: string) =>
-        limit(() => fetchFile(repo, sha, p, tokenRef.current || undefined, setRateLimit));
+        limit(() => withToken(t => fetchFile(repo, sha, p, t, setRateLimit)));
       const update = (patch: Partial<PrSvgChange>) =>
         setChanges(prev => prev.map(c => (c.path === path ? ({ ...c, ...patch } as PrSvgChange) : c)));
 
@@ -211,17 +223,17 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
         setFileErrors(prev => ({ ...prev, [path]: message(err) }));
       });
     },
-    [info, changes, setRateLimit],
+    [info, changes, setRateLimit, withToken],
   );
 
   const fetchBaseFile = useCallback(
     (path: string) => {
       if (!info) return Promise.reject(new Error('Pull request not loaded'));
       return limit(() =>
-        fetchFile(`${info.owner}/${info.repo}`, info.mergeBaseSha, path, tokenRef.current || undefined, setRateLimit),
+        withToken(t => fetchFile(`${info.owner}/${info.repo}`, info.mergeBaseSha, path, t, setRateLimit)),
       );
     },
-    [info, setRateLimit],
+    [info, setRateLimit, withToken],
   );
 
   const reload = useCallback(() => setReloadKey(k => k + 1), []);

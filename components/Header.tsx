@@ -184,7 +184,7 @@ export default function Header({ tokenInputOpen, onTokenInputOpenChange }: Heade
           <div className="max-w-3xl space-y-3 border-t border-border py-4">
             {authError && (
               <p className={`flex items-center gap-2 ${NOTICE_ERROR}`}>
-                <span className="flex-1">GitHub sign-in failed: {authError}</span>
+                <span className="flex-1">{authError}</span>
                 <button
                   onClick={clearAuthError}
                   className="inline-flex h-6 w-6 items-center justify-center rounded-sm hover:bg-destructive/15"

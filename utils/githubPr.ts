@@ -76,6 +76,9 @@ export function prInputError(issue: PrRef | null): string {
 /** Retrying won't help, so the page shows it under the input */
 export class PrInputError extends Error {}
 
+/** GitHub turned the token down (401): it expired or was revoked, so it needs renewing, not a retry */
+export class GitHubAuthError extends Error {}
+
 export function prUrl({ owner, repo, number }: PrRef): string {
   return `https://github.com/${owner}/${repo}/pull/${number}`;
 }
@@ -105,7 +108,8 @@ async function api<T>(path: string, token: string | undefined, onRateLimit: OnRa
     // ErrorState looks for "403" / "rate limit" to explain the limit and the token
     const body: { message?: string } = await res.json().catch(() => ({}));
     const hint = res.status === 404 && !token ? ' (a private repository needs a token)' : '';
-    throw new Error(`GitHub ${res.status}: ${body.message || res.statusText}${hint}`);
+    const Kind = res.status === 401 && token ? GitHubAuthError : Error;
+    throw new Kind(`GitHub ${res.status}: ${body.message || res.statusText}${hint}`);
   }
   return res.json() as Promise<T>;
 }
@@ -426,7 +430,7 @@ export async function fetchFile(
   const limit = rateLimitOf(api);
   if (limit) onRateLimit(limit);
   if (!api.ok) {
-    const Kind = api.status === 404 ? FileNotFoundError : Error;
+    const Kind = api.status === 404 ? FileNotFoundError : api.status === 401 ? GitHubAuthError : Error;
     throw new Kind(`Failed to fetch ${path}: GitHub ${api.status}`);
   }
   return api.text();

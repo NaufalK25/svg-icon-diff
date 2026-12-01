@@ -100,8 +100,12 @@ export interface AppContextType {
   token: string;
   /** Set when the token came from GitHub sign-in rather than being pasted */
   authUser: GitHubUser | null;
-  /** Why the last sign-in failed, until dismissed */
+  /** Why the last sign-in failed or ended, until dismissed */
   authError: string | null;
+  /** False until a saved token has been checked (and renewed if GitHub turns it down) */
+  authReady: boolean;
+  /** Get a working token after GitHub turned the current one down; '' when there is none */
+  renewToken: () => Promise<string>;
   rateLimit: GitHubRateLimit | null;
   /** Uploaded and pasted icons, in tray order */
   items: SvgItem[];

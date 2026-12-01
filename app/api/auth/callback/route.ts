@@ -1,13 +1,16 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
 import {
+  ACCESS_TOKEN_URL,
   callbackUrl,
   COOKIE_PATH,
   oauthConfig,
   RETURN_COOKIE,
   returnUrl,
   safeReturnPath,
+  setRefreshCookie,
   STATE_COOKIE,
+  type TokenResponse,
 } from '@/app/api/auth/oauth';
 
 /** GitHub sends the user back here with a one-time code, which is swapped for a token using the client secret */
@@ -37,7 +40,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const res = await fetch('https://github.com/login/oauth/access_token', {
+    const res = await fetch(ACCESS_TOKEN_URL, {
       method: 'POST',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -47,11 +50,15 @@ export async function GET(request: NextRequest) {
         redirect_uri: callbackUrl(origin),
       }),
     });
-    const data: { access_token?: string; error?: string; error_description?: string } = await res.json();
+    const data: TokenResponse = await res.json();
     if (!data.access_token) {
       return done({ gh_auth_error: data.error_description || data.error || `GitHub ${res.status}` });
     }
-    return done({ gh_token: data.access_token });
+    const fragment: Record<string, string> = { gh_token: data.access_token };
+    if (data.expires_in) fragment.gh_expires_in = String(data.expires_in);
+    const response = done(fragment);
+    setRefreshCookie(response, data.refresh_token, data.refresh_token_expires_in);
+    return response;
   } catch (err) {
     return done({ gh_auth_error: `Could not reach GitHub: ${err instanceof Error ? err.message : String(err)}` });
   }

@@ -46,6 +46,11 @@ or, if the deployment has an OAuth app set up, sign in with GitHub:
 The token is kept in your browser's `localStorage` and sent only to `api.github.com`. After sign-in it is passed back in
 the URL fragment, which browsers never send to a server.
 
+A signed-in session renews itself. If GitHub issued a refresh token (it does when the app's tokens expire), the app
+keeps it in an httpOnly cookie and swaps it for a new token before the old one lapses. Otherwise, when GitHub turns
+the token down, the app goes back through GitHub sign-in. GitHub returns at once without asking again, because you
+already allowed the app.
+
 ## Development
 
 Requires [Bun](https://bun.sh) (or Node.js with npm).
