@@ -24,7 +24,9 @@ const TRANSFORM_FUNCTION = /([a-z]+)\s*\(([^)]*)\)/gi;
 export interface SvgLintResult {
   /** The root's viewBox exactly as written, or null when missing */
   viewBox: string | null;
-  /** Root problems: a missing or wrong xmlns, attributes other than xmlns and viewBox */
+  /** viewBoxes of nested <svg> elements that aren't the expected one ('missing' when absent) */
+  nestedViewBoxes: string[];
+  /** Problems on any <svg>: a missing or wrong xmlns, attributes other than xmlns and viewBox */
   rootAttributes: string[];
   /** Comments, <title>, <desc>, <metadata>, <script> and empty <defs> */
   extras: string[];
@@ -79,12 +81,21 @@ export function lintSvg(content: string): SvgLintResult | null {
   if (doc.querySelector('parsererror')) return null;
   const root = doc.documentElement;
 
+  // The lint's svg rules match every <svg> element, not only the root
   const rootAttributes: string[] = [];
-  const xmlns = root.getAttribute('xmlns');
-  if (xmlns !== SVG_NAMESPACE) rootAttributes.push(xmlns === null ? 'missing xmlns' : `xmlns="${xmlns}"`);
-  for (const { name } of Array.from(root.attributes)) {
-    if (!ROOT_ATTRIBUTES.has(name.toLowerCase())) rootAttributes.push(name);
-  }
+  const nestedViewBoxes: string[] = [];
+  const checkSvgElement = (svg: Element) => {
+    const prefix = svg === root ? '' : 'nested <svg> ';
+    const xmlns = svg.getAttribute('xmlns');
+    if (xmlns !== SVG_NAMESPACE) rootAttributes.push(prefix + (xmlns === null ? 'missing xmlns' : `xmlns="${xmlns}"`));
+    for (const { name } of Array.from(svg.attributes)) {
+      if (!ROOT_ATTRIBUTES.has(name.toLowerCase())) rootAttributes.push(prefix + name);
+    }
+    if (svg !== root) {
+      const viewBox = Array.from(svg.attributes).find(a => a.name.toLowerCase() === 'viewbox')?.value;
+      if (viewBox !== EXPECTED_VIEWBOX) nestedViewBoxes.push(viewBox === undefined ? 'missing' : `"${viewBox}"`);
+    }
+  };
   const viewBoxAttribute = Array.from(root.attributes).find(a => a.name.toLowerCase() === 'viewbox');
 
   const extras: string[] = [];
@@ -101,6 +112,7 @@ export function lintSvg(content: string): SvgLintResult | null {
     }
     if (node instanceof Element) {
       const name = node.nodeName;
+      if (name === 'svg') checkSvgElement(node);
       if (BANNED_ELEMENTS.has(name)) extras.push(`<${name}>`);
       if (name === 'defs' && node.children.length === 0) extras.push('empty <defs>');
       if (EMBEDDED_ELEMENTS.has(name.toLowerCase())) embedded.push(`<${name}>`);
@@ -126,7 +138,8 @@ export function lintSvg(content: string): SvgLintResult | null {
 
   return {
     viewBox: viewBoxAttribute?.value ?? null,
-    rootAttributes,
+    nestedViewBoxes: tally(nestedViewBoxes),
+    rootAttributes: tally(rootAttributes),
     extras: tally(extras),
     embedded: tally(embedded),
     styleProperties: Array.from(styleProperties),

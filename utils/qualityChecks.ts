@@ -111,13 +111,19 @@ export function performQualityChecks(
   if (!lint) {
     for (const key of LINT_KEYS) add(key, 'fail', 'The SVG does not parse');
   } else {
-    if (lint.viewBox === EXPECTED_VIEWBOX) add('viewbox', 'pass', lint.viewBox);
-    else
+    if (lint.viewBox !== EXPECTED_VIEWBOX)
       add(
         'viewbox',
         'fail',
         lint.viewBox === null ? 'Missing viewBox' : `"${lint.viewBox}" (must be exactly "${EXPECTED_VIEWBOX}")`,
       );
+    else if (lint.nestedViewBoxes.length > 0)
+      add(
+        'viewbox',
+        'fail',
+        `Nested <svg> viewBox: ${lint.nestedViewBoxes.join(', ')} (must be exactly "${EXPECTED_VIEWBOX}")`,
+      );
+    else add('viewbox', 'pass', lint.viewBox);
 
     const lintCheck = (key: QualityCheckType, problems: string[], passDetails: string, prefix: string) =>
       problems.length === 0 ? add(key, 'pass', passDetails) : add(key, 'fail', `${prefix}: ${problems.join(', ')}`);
