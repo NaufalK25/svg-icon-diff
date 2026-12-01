@@ -181,84 +181,86 @@ export default function Header({ tokenInputOpen, onTokenInputOpenChange }: Heade
         </nav>
 
         {showTokenInput && (
-          <div className="max-w-3xl space-y-3 border-t border-border py-4">
-            {authError && (
-              <p className={`flex items-center gap-2 ${NOTICE_ERROR}`}>
-                <span className="flex-1">{authError}</span>
-                <button
-                  onClick={clearAuthError}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-sm hover:bg-destructive/15"
-                  title="Dismiss"
-                  aria-label="Dismiss"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </p>
-            )}
+          <div className="border-t border-border py-4">
+            <div className="max-w-3xl space-y-3">
+              {authError && (
+                <p className={`flex items-center gap-2 ${NOTICE_ERROR}`}>
+                  <span className="flex-1">{authError}</span>
+                  <button
+                    onClick={clearAuthError}
+                    className="inline-flex h-6 w-6 items-center justify-center rounded-sm hover:bg-destructive/15"
+                    title="Dismiss"
+                    aria-label="Dismiss"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </p>
+              )}
 
-            {authUser ? (
-              <div className="flex flex-wrap items-center gap-3 text-sm">
-                {authUser.avatarUrl && <img src={authUser.avatarUrl} alt="" className="h-6 w-6 rounded-full" />}
-                <span>
-                  Signed in to GitHub as <span className="font-semibold">{authUser.login}</span>
-                </span>
-                <button
-                  onClick={() => {
-                    signOut();
-                    setShowTokenInput(false);
-                  }}
-                  className={BUTTON_SECONDARY}
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Sign out
-                </button>
-              </div>
-            ) : (
-              <>
-                {GITHUB_SIGN_IN_ENABLED && (
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <button onClick={() => signIn({ includePrivate })} className={BUTTON_PRIMARY}>
-                      <GitHubIcon className="h-4 w-4" />
-                      Sign in with GitHub
-                    </button>
-                    <label
-                      className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
-                      title="For private repos GitHub only offers full repository access (read and write); this app only reads"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={includePrivate}
-                        onChange={e => setIncludePrivate(e.target.checked)}
-                        className="h-4 w-4"
-                      />
-                      Include private repositories (asks for full repo access)
-                    </label>
-                    <span className="text-sm text-muted-foreground">or paste a token:</span>
-                  </div>
-                )}
-                <div className="flex gap-2">
-                  <input
-                    type="password"
-                    autoFocus={!GITHUB_SIGN_IN_ENABLED}
-                    value={tokenInput}
-                    onChange={e => setTokenInput(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') handleTokenSave();
+              {authUser ? (
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  {authUser.avatarUrl && <img src={authUser.avatarUrl} alt="" className="h-6 w-6 rounded-full" />}
+                  <span>
+                    Signed in to GitHub as <span className="font-semibold">{authUser.login}</span>
+                  </span>
+                  <button
+                    onClick={() => {
+                      signOut();
+                      setShowTokenInput(false);
                     }}
-                    placeholder="GitHub personal access token (optional)"
-                    aria-label="GitHub personal access token"
-                    className={`${INPUT_CLASS} min-w-0 flex-1`}
-                  />
-                  <button onClick={handleTokenSave} className={`${BUTTON_PRIMARY} h-9 px-4`}>
-                    Save
+                    className={BUTTON_SECONDARY}
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Sign out
                   </button>
                 </div>
-              </>
-            )}
-            <p className="max-w-[70ch] text-xs leading-relaxed text-muted-foreground">
-              Raises the limit from 60 to 5000 requests an hour; private repositories need repo access. The token is
-              stored only in this browser (localStorage) and sent only to GitHub.
-            </p>
+              ) : (
+                <>
+                  {GITHUB_SIGN_IN_ENABLED && (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                      <button onClick={() => signIn({ includePrivate })} className={BUTTON_PRIMARY}>
+                        <GitHubIcon className="h-4 w-4" />
+                        Sign in with GitHub
+                      </button>
+                      <label
+                        className="inline-flex items-center gap-1.5 text-sm text-muted-foreground"
+                        title="For private repos GitHub only offers full repository access (read and write); this app only reads"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={includePrivate}
+                          onChange={e => setIncludePrivate(e.target.checked)}
+                          className="h-4 w-4"
+                        />
+                        Include private repositories (asks for full repo access)
+                      </label>
+                      <span className="text-sm text-muted-foreground">or paste a token:</span>
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      autoFocus={!GITHUB_SIGN_IN_ENABLED}
+                      value={tokenInput}
+                      onChange={e => setTokenInput(e.target.value)}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') handleTokenSave();
+                      }}
+                      placeholder="GitHub personal access token (optional)"
+                      aria-label="GitHub personal access token"
+                      className={`${INPUT_CLASS} min-w-0 flex-1`}
+                    />
+                    <button onClick={handleTokenSave} className={`${BUTTON_PRIMARY} h-9 px-4`}>
+                      Save
+                    </button>
+                  </div>
+                </>
+              )}
+              <p className="max-w-[70ch] text-xs leading-relaxed text-muted-foreground">
+                Raises the limit from 60 to 5000 requests an hour; private repositories need repo access. The token is
+                stored only in this browser (localStorage) and sent only to GitHub.
+              </p>
+            </div>
           </div>
         )}
       </div>
