@@ -9,6 +9,8 @@ export const MAX_PR_FILES = 3000;
 /** A commit or a comparison lists at most this many files without paging */
 const MAX_LISTED_FILES = 300;
 const MAX_TIMELINE_PAGES = 10;
+const MAX_CACHED_FILES = 2000;
+const MAX_CACHED_LISTS = 50;
 
 export const ALL_CHANGES: PrRange = { kind: 'all' };
 
@@ -100,6 +102,30 @@ function rateLimitOf(res: Response): GitHubRateLimit | null {
 
 type OnRateLimit = (limit: GitHubRateLimit) => void;
 
+/** Shares requests whose answer can't change, i.e. anything named by a commit SHA. Failures aren't kept. */
+function createCache<T>(max: number) {
+  const entries = new Map<string, Promise<T>>();
+  return (key: string, load: () => Promise<T>): Promise<T> => {
+    const hit = entries.get(key);
+    if (hit) return hit;
+    const promise = load();
+    if (entries.size >= max) entries.delete(entries.keys().next().value!);
+    entries.set(key, promise);
+    promise.catch(() => {
+      if (entries.get(key) === promise) entries.delete(key);
+    });
+    return promise;
+  };
+}
+
+const cachedFile = createCache<string>(MAX_CACHED_FILES);
+const cachedCommit = createCache<{ parent: string | undefined; files: GhFile[] }>(MAX_CACHED_LISTS);
+const cachedComparison = createCache<GhFile[]>(MAX_CACHED_LISTS);
+const pageLimit = createLimiter(6);
+
+/** Whether each repo seen in a PR is private, so fetchFile asks only the host that can answer */
+const repoIsPrivate = new Map<string, boolean>();
+
 async function api<T>(path: string, token: string | undefined, onRateLimit: OnRateLimit): Promise<T> {
   const res = await fetch(`${API}${path}`, { headers: headersFor(token) });
   const limit = rateLimitOf(res);
@@ -114,14 +140,19 @@ async function api<T>(path: string, token: string | undefined, onRateLimit: OnRa
   return res.json() as Promise<T>;
 }
 
+interface GhRepo {
+  full_name: string;
+  private: boolean;
+}
+
 interface GhPull {
   title: string;
   state: 'open' | 'closed';
   merged_at: string | null;
   user: { login: string } | null;
   changed_files: number;
-  base: { sha: string; repo: { full_name: string } };
-  head: { sha: string; repo: { full_name: string } | null };
+  base: { sha: string; repo: GhRepo };
+  head: { sha: string; repo: GhRepo | null };
 }
 
 interface GhFile {
@@ -142,6 +173,16 @@ export interface PullRequestData {
   truncated: boolean;
 }
 
+/** Without the patches GitHub includes, which can be large */
+const slimFiles = (files: GhFile[] = []): GhFile[] =>
+  files.map(({ filename, status, changes, previous_filename, sha }) => ({
+    filename,
+    status,
+    changes,
+    previous_filename,
+    sha,
+  }));
+
 /** Sort a PR file into the added or updated case, or null when there is nothing to preview */
 function toChange(file: GhFile): PrSvgChange | null {
   if (file.status === 'added') return { kind: 'added', path: file.filename, after: null };
@@ -153,8 +194,8 @@ function toChange(file: GhFile): PrSvgChange | null {
 }
 
 /**
- * Load a PR's metadata and its SVG files (without their contents): the PR,
- * its merge base, and every page of the file list, i.e. 3+ API calls.
+ * Load a PR's metadata and its SVG files (without their contents): the PR, then
+ * its merge base and every page of the file list at once, i.e. 3+ API calls.
  */
 export async function fetchPullRequest(
   ref: PrRef,
@@ -183,24 +224,26 @@ export async function fetchPullRequest(
     throw err;
   }
 
+  for (const repo of [pull.base.repo, pull.head.repo]) {
+    if (repo) repoIsPrivate.set(repo.full_name.toLowerCase(), repo.private);
+  }
+
   // "Files changed" diffs against the merge base, not the base branch tip, so
-  // later commits on the base branch stay out of the review
-  const compare = await api<{ merge_base_commit: { sha: string } }>(
-    `${base}/compare/${pull.base.sha}...${pull.head.sha}`,
+  // later commits on the base branch stay out of the review. Only page 1 of a comparison
+  // lists files and patches, so page 2 gives the merge base without them
+  const comparison = api<{ merge_base_commit: { sha: string } }>(
+    `${base}/compare/${pull.base.sha}...${pull.head.sha}?per_page=1&page=2`,
     token,
     onRateLimit,
   );
-
-  const files: GhFile[] = [];
-  for (let page = 1; files.length < MAX_PR_FILES; page++) {
-    const batch = await api<GhFile[]>(
-      `${base}/pulls/${ref.number}/files?per_page=${PER_PAGE}&page=${page}`,
-      token,
-      onRateLimit,
-    );
-    files.push(...batch);
-    if (batch.length < PER_PAGE) break;
-  }
+  const pageCount = Math.max(1, Math.ceil(Math.min(pull.changed_files, MAX_PR_FILES) / PER_PAGE));
+  const pages = Array.from({ length: pageCount }, (_, i) =>
+    pageLimit(() =>
+      api<GhFile[]>(`${base}/pulls/${ref.number}/files?per_page=${PER_PAGE}&page=${i + 1}`, token, onRateLimit),
+    ),
+  );
+  const [compare, ...batches] = await Promise.all([comparison, ...pages]);
+  const files = batches.flat();
 
   return {
     info: {
@@ -266,14 +309,12 @@ export async function fetchRangeChanges(
   const base = `/repos/${repo}`;
 
   if (range.kind === 'commit') {
-    const commit = await api<{ parents: { sha: string }[]; files?: GhFile[] }>(
-      `${base}/commits/${range.sha}`,
-      token,
-      onRateLimit,
-    );
-    const parent = commit.parents[0]?.sha;
+    const path = `${base}/commits/${range.sha}`;
+    const { parent, files } = await cachedCommit(path, async () => {
+      const commit = await api<{ parents: { sha: string }[]; files?: GhFile[] }>(path, token, onRateLimit);
+      return { parent: commit.parents[0]?.sha, files: slimFiles(commit.files) };
+    });
     if (!parent) throw new Error(`Commit ${range.sha.slice(0, 7)} has no parent to compare with`);
-    const files = commit.files ?? [];
     return {
       info: { ...info, mergeBaseSha: parent, headSha: range.sha, headRepo: repo },
       ...svgChanges(files),
@@ -282,11 +323,12 @@ export async function fetchRangeChanges(
   }
 
   const [before, after] = await Promise.all(
-    [range.before, range.after].map(sha =>
-      api<{ files?: GhFile[] }>(`${base}/compare/${info.baseSha}...${sha}`, token, onRateLimit).then(
-        c => c.files ?? [],
-      ),
-    ),
+    [range.before, range.after].map(sha => {
+      const path = `${base}/compare/${info.baseSha}...${sha}`;
+      return cachedComparison(path, async () =>
+        slimFiles((await api<{ files?: GhFile[] }>(path, token, onRateLimit)).files),
+      );
+    }),
   );
   return {
     info: { ...info, mergeBaseSha: range.before, headSha: range.after, headRepo: repo },
@@ -405,25 +447,39 @@ export function blobUrl(repo: string, sha: string, path: string): string {
 /** The file isn't at that commit (or, without a token, the repo is private) */
 export class FileNotFoundError extends Error {}
 
-/**
- * A file's content at a commit. Tries raw.githubusercontent first (free); a
- * private repo 404s there, so with a token it falls back to the contents API.
- */
-export async function fetchFile(
+/** A file's content at a commit, downloaded once per session */
+export function fetchFile(
   repo: string,
   sha: string,
   path: string,
   token: string | undefined,
   onRateLimit: OnRateLimit,
 ): Promise<string> {
-  const res = await fetch(rawUrl(repo, sha, path));
-  if (res.ok) return res.text();
-  if (!token) {
-    const Kind = res.status === 404 ? FileNotFoundError : Error;
-    throw new Kind(`Failed to fetch ${path}: HTTP ${res.status}`);
+  return cachedFile(`${repo}@${sha}:${path}`, () => downloadFile(repo, sha, path, token, onRateLimit));
+}
+
+/**
+ * Public repos are read from raw.githubusercontent (free). Private ones always 404 there, so with a
+ * token they go straight to the contents API, which is also the fallback when raw fails.
+ */
+async function downloadFile(
+  repo: string,
+  sha: string,
+  path: string,
+  token: string | undefined,
+  onRateLimit: OnRateLimit,
+): Promise<string> {
+  const isPrivate = repoIsPrivate.get(repo.toLowerCase());
+  if (!token || !isPrivate) {
+    const res = await fetch(rawUrl(repo, sha, path));
+    if (res.ok) return res.text();
+    const missing = res.status === 404;
+    if (!token || (missing && isPrivate === false)) {
+      throw new (missing ? FileNotFoundError : Error)(`Failed to fetch ${path}: HTTP ${res.status}`);
+    }
+    console.warn(`[fetchFile] raw ${res.status} for ${path}, falling back to the contents API`);
   }
 
-  console.warn(`[fetchFile] raw ${res.status} for ${path}, falling back to the contents API`);
   const api = await fetch(`${API}/repos/${repo}/contents/${encodePath(path)}?ref=${sha}`, {
     headers: headersFor(token, 'application/vnd.github.raw'),
   });

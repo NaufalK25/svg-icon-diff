@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 
 import { ArrowRight, LoaderCircle, RotateCw } from 'lucide-react';
 
@@ -28,12 +28,12 @@ interface UpdatedCardProps {
   change: Extract<PrSvgChange, { kind: 'updated' }>;
   thumbSize: number;
   error?: string;
-  onVisible: () => void;
-  onRetry: () => void;
-  onOpen: () => void;
+  loadFile: (path: string, retry?: boolean) => void;
+  onOpen: (path: string) => void;
 }
 
-export default function UpdatedCard({ change, thumbSize, error, onVisible, onRetry, onOpen }: UpdatedCardProps) {
+// Memoized: each download updates the list, and only the card it belongs to has to render again
+export default memo(function UpdatedCard({ change, thumbSize, error, loadFile, onOpen }: UpdatedCardProps) {
   const { ref, inView } = useInView<HTMLButtonElement>();
   const name = getFilenameFromPath(change.path);
   const before = useSvgAnalysis(
@@ -44,8 +44,8 @@ export default function UpdatedCard({ change, thumbSize, error, onVisible, onRet
   const after = useSvgAnalysis(change.after, name, change.afterVariant);
 
   useEffect(() => {
-    if (inView) onVisible();
-  }, [inView, onVisible]);
+    if (inView) loadFile(change.path);
+  }, [inView, loadFile, change.path]);
 
   const newlyFailing =
     before && after
@@ -69,7 +69,7 @@ export default function UpdatedCard({ change, thumbSize, error, onVisible, onRet
   );
 
   return (
-    <button ref={ref} onClick={onOpen} className={CARD_CLASS} title={change.path}>
+    <button ref={ref} onClick={() => onOpen(change.path)} className={CARD_CLASS} title={change.path}>
       <div className="flex items-center justify-center gap-1.5">
         {thumb(change.before, 'Before')}
         <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -92,13 +92,13 @@ export default function UpdatedCard({ change, thumbSize, error, onVisible, onRet
               tabIndex={0}
               onClick={e => {
                 e.stopPropagation();
-                onRetry();
+                loadFile(change.path, true);
               }}
               onKeyDown={e => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   e.stopPropagation();
-                  onRetry();
+                  loadFile(change.path, true);
                 }
               }}
               className={RETRY_CLASS}
@@ -148,4 +148,4 @@ export default function UpdatedCard({ change, thumbSize, error, onVisible, onRet
       </div>
     </button>
   );
-}
+});

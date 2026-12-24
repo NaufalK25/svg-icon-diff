@@ -84,7 +84,11 @@ function sortChanges(changes: PrSvgChange[], sort: PrSort): PrSvgChange[] {
     const name = (c: PrSvgChange) => c.path.slice(c.path.lastIndexOf('/') + 1);
     return [...changes].sort((a, b) => name(a).localeCompare(name(b)) || byPath(a, b));
   }
-  return [...changes].sort((a, b) => sortValue(a, sort) - sortValue(b, sort) || byPath(a, b));
+  const values = new Map(changes.map(c => [c, sortValue(c, sort)]));
+  return [...changes].sort((a, b) => {
+    const [va, vb] = [values.get(a)!, values.get(b)!];
+    return va === vb ? byPath(a, b) : va - vb;
+  });
 }
 
 export default function PrReviewPage() {

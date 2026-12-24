@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 
 import { LoaderCircle, RotateCw } from 'lucide-react';
 
@@ -31,25 +31,25 @@ interface AddedCardProps {
   change: Extract<PrSvgChange, { kind: 'added' }>;
   thumbSize: number;
   error?: string;
-  onVisible: () => void;
-  onRetry: () => void;
-  onOpen: () => void;
+  loadFile: (path: string, retry?: boolean) => void;
+  onOpen: (path: string) => void;
 }
 
-export default function AddedCard({ change, thumbSize, error, onVisible, onRetry, onOpen }: AddedCardProps) {
+// Memoized: each download updates the list, and only the card it belongs to has to render again
+export default memo(function AddedCard({ change, thumbSize, error, loadFile, onOpen }: AddedCardProps) {
   const { ref, inView } = useInView<HTMLButtonElement>();
   const name = getFilenameFromPath(change.path);
   const analysis = useSvgAnalysis(change.after, name, change.afterVariant);
 
   useEffect(() => {
-    if (inView) onVisible();
-  }, [inView, onVisible]);
+    if (inView) loadFile(change.path);
+  }, [inView, loadFile, change.path]);
 
   const failing = analysis?.checks.filter(c => !isPassing(c)) ?? [];
   const box = Math.max(thumbSize, 32) + 24;
 
   return (
-    <button ref={ref} onClick={onOpen} className={CARD_CLASS} title={change.path}>
+    <button ref={ref} onClick={() => onOpen(change.path)} className={CARD_CLASS} title={change.path}>
       <div className="flex justify-center gap-1.5">
         {['bg-stage-dark', 'bg-stage-light'].map(bg => (
           <div
@@ -80,13 +80,13 @@ export default function AddedCard({ change, thumbSize, error, onVisible, onRetry
               tabIndex={0}
               onClick={e => {
                 e.stopPropagation();
-                onRetry();
+                loadFile(change.path, true);
               }}
               onKeyDown={e => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
                   e.stopPropagation();
-                  onRetry();
+                  loadFile(change.path, true);
                 }
               }}
               className={RETRY_CLASS}
@@ -118,4 +118,4 @@ export default function AddedCard({ change, thumbSize, error, onVisible, onRetry
       </div>
     </button>
   );
-}
+});

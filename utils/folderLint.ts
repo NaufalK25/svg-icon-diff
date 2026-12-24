@@ -37,6 +37,8 @@ const PATH_SAMPLES = 64;
 const PATH_TOLERANCE = 0.01;
 const EDGE_TOLERANCE = 0.001;
 
+type FolderState = keyof typeof DEFAULT_FOLDER;
+
 export interface FolderLintResult {
   template: string;
   /** The first artwork elements are the default folder's paths */
@@ -98,6 +100,21 @@ function folderEdges(root: Element, folderLength: number) {
   return { top: box.y, right: box.x + box.width, bottom: box.y + box.height };
 }
 
+// The default folders never change, so they are parsed and measured once instead of for every icon
+const templates = new Map<FolderState, { name: string; paths: Element[]; edges: ReturnType<typeof folderEdges> }>();
+
+function templateOf(state: FolderState) {
+  let template = templates.get(state);
+  if (!template) {
+    const { name, svg } = DEFAULT_FOLDER[state];
+    const root = parse(svg);
+    const paths = artworks(root);
+    template = { name, paths, edges: folderEdges(root, paths.length) };
+    templates.set(state, template);
+  }
+  return template;
+}
+
 /** Null for icons the folder rules don't apply to, or that don't parse */
 export function lintFolder(content: string, filename: string): FolderLintResult | null {
   const name = filename.split('/').pop() ?? '';
@@ -105,9 +122,8 @@ export function lintFolder(content: string, filename: string): FolderLintResult 
   const root = parse(content);
   if (root.querySelector('parsererror') || root.localName !== 'svg') return null;
 
-  const template = DEFAULT_FOLDER[name.includes('opened') ? 'opened' : 'closed'];
-  const templateRoot = parse(template.svg);
-  const expected = artworks(templateRoot);
+  const template = templateOf(name.includes('opened') ? 'opened' : 'closed');
+  const expected = template.paths;
   const folder = artworks(root).slice(0, expected.length);
   const shapeMatches =
     folder.length === expected.length &&
@@ -117,7 +133,7 @@ export function lintFolder(content: string, filename: string): FolderLintResult 
     });
 
   const edges = folderEdges(root, expected.length);
-  const expectedEdges = folderEdges(templateRoot, expected.length);
+  const expectedEdges = template.edges;
   const edgeMismatches =
     edges && expectedEdges
       ? (Object.keys(edges) as (keyof typeof edges)[]).filter(
@@ -150,7 +166,7 @@ const OVERLAY_RENDER_SIZE = 128;
 function overlayOf(content: string, opened: boolean) {
   const root = parse(content);
   if (root.querySelector('parsererror') || root.localName !== 'svg') return null;
-  const folderLength = artworks(parse(DEFAULT_FOLDER[opened ? 'opened' : 'closed'].svg)).length;
+  const folderLength = templateOf(opened ? 'opened' : 'closed').paths.length;
   const elements = artworks(root);
   elements.slice(0, folderLength).forEach(el => el.remove());
   const box = measure(root, svg => svg.getBBox());

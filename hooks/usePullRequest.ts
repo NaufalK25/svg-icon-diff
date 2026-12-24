@@ -178,19 +178,28 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
 
   const loadFile = useCallback(
     (path: string, retry = false) => {
-      if (!info || (requested.current.has(path) && !retry)) return;
-      const change = changes.find(c => c.path === path);
+      if (!view || (requested.current.has(path) && !retry)) return;
+      const change = view.changes.find(c => c.path === path);
       if (!change) return;
-      requested.current.add(path);
+      const { info } = view;
+      // Replaced when another range or PR is shown; the same path may have other contents there
+      const batch = requested.current;
+      const isStale = () => batch !== requested.current;
+      batch.add(path);
       if (retry) {
         setFileErrors(({ [path]: _old, ...rest }) => rest);
       }
 
       const baseRepo = `${info.owner}/${info.repo}`;
       const get = (repo: string, sha: string, p: string) =>
-        limit(() => withToken(t => fetchFile(repo, sha, p, t, setRateLimit)));
-      const update = (patch: Partial<PrSvgChange>) =>
+        limit(async () => {
+          if (isStale()) throw new Error('No longer shown');
+          return withToken(t => fetchFile(repo, sha, p, t, setRateLimit));
+        });
+      const update = (patch: Partial<PrSvgChange>) => {
+        if (isStale()) return;
         setChanges(prev => prev.map(c => (c.path === path ? ({ ...c, ...patch } as PrSvgChange) : c)));
+      };
 
       // A folder icon's other variant, for the overlay check; it may be outside the PR. Never rejects
       const variantOf = (repo: string, sha: string, p: string): Promise<string | null | undefined> => {
@@ -200,16 +209,23 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
       };
 
       const work = async () => {
-        const afterVariant = variantOf(info.headRepo, info.headSha, path);
-        const after = await get(info.headRepo, info.headSha, path);
+        const afterSide = [
+          get(info.headRepo, info.headSha, path),
+          variantOf(info.headRepo, info.headSha, path),
+        ] as const;
         if (change.kind === 'added') {
-          update({ after, afterVariant: await afterVariant });
+          const [after, afterVariant] = await Promise.all(afterSide);
+          update({ after, afterVariant });
           return;
         }
         const beforePath = change.previousPath ?? path;
-        const beforeVariant = variantOf(baseRepo, info.mergeBaseSha, beforePath);
-        const before = await get(baseRepo, info.mergeBaseSha, beforePath);
-        update({ before, after, beforeVariant: await beforeVariant, afterVariant: await afterVariant });
+        const [after, afterVariant, before, beforeVariant] = await Promise.all([
+          ...afterSide,
+          get(baseRepo, info.mergeBaseSha, beforePath),
+          variantOf(baseRepo, info.mergeBaseSha, beforePath),
+        ]);
+        update({ before, after, beforeVariant, afterVariant });
+        if (isStale()) return;
         try {
           const [a, b] = await Promise.all([rasterize(before, BADGE_DIFF_SIZE), rasterize(after, BADGE_DIFF_SIZE)]);
           update({ diff: diffPixels(a, b, DEFAULT_THRESHOLD) });
@@ -220,10 +236,10 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
 
       // Stays requested: only an explicit retry tries again, so a missing file isn't fetched in a loop
       work().catch(err => {
-        setFileErrors(prev => ({ ...prev, [path]: message(err) }));
+        if (!isStale()) setFileErrors(prev => ({ ...prev, [path]: message(err) }));
       });
     },
-    [info, changes, setRateLimit, withToken],
+    [view, setRateLimit, withToken],
   );
 
   const fetchBaseFile = useCallback(

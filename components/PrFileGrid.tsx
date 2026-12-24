@@ -30,9 +30,8 @@ export default function PrFileGrid({ title, changes, thumbSize, fileErrors, load
           const common = {
             thumbSize,
             error: fileErrors[change.path],
-            onVisible: () => loadFile(change.path),
-            onRetry: () => loadFile(change.path, true),
-            onOpen: () => onOpen(change.path),
+            loadFile,
+            onOpen,
           };
           return change.kind === 'added' ? (
             <AddedCard key={change.path} change={change} {...common} />
