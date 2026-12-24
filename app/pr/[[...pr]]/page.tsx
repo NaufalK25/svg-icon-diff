@@ -9,6 +9,7 @@ import Header from '@/components/Header';
 import PrCaseTabs, { type PrCase, type PrSort } from '@/components/PrCaseTabs';
 import PrFileGrid from '@/components/PrFileGrid';
 import PrFileView from '@/components/PrFileView';
+import PrPicker from '@/components/PrPicker';
 import PrRangeSelect from '@/components/PrRangeSelect';
 import PrSummary from '@/components/PrSummary';
 import PrUrlInput from '@/components/PrUrlInput';
@@ -259,14 +260,23 @@ export default function PrReviewPage() {
           </div>
         )}
 
-        <PrUrlInput
-          value={input}
-          onChange={setInput}
-          onSubmit={submit}
-          onInvalid={rejectInput}
-          error={inputError}
-          loading={pr.loading}
-        />
+        <div className="space-y-3">
+          <PrUrlInput
+            value={input}
+            onChange={setInput}
+            onSubmit={submit}
+            onInvalid={rejectInput}
+            error={inputError}
+            loading={pr.loading}
+          />
+          <PrPicker
+            current={prRef}
+            onPick={ref => {
+              setInput(prUrl(ref));
+              submit(ref);
+            }}
+          />
+        </div>
 
         {/* The error box explains the limit itself, so the banner steps aside while it shows */}
         {lowRateLimit && !(prRef && pr.error) && (

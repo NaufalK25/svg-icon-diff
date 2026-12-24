@@ -89,6 +89,16 @@ export interface PullRequestInfo {
   headRepo: string;
 }
 
+export type PrListFilter = 'open' | 'merged' | 'closed' | 'all';
+
+export interface PrListItem {
+  ref: { owner: string; repo: string; number: number };
+  title: string;
+  author: string;
+  state: PullRequestInfo['state'];
+  createdAt: string;
+}
+
 /** The account behind a token from GitHub sign-in */
 export interface GitHubUser {
   login: string;

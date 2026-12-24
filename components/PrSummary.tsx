@@ -7,7 +7,7 @@ import { prUrl } from '@/utils/githubPr';
 
 import { CHIP } from './ui';
 
-const STATE_CLASS: Record<PullRequestInfo['state'], string> = {
+export const STATE_CLASS: Record<PullRequestInfo['state'], string> = {
   open: 'bg-success-soft text-success',
   merged: 'bg-merged-soft text-merged',
   closed: 'bg-destructive-soft text-destructive',

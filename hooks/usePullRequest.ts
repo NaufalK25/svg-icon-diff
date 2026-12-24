@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useAppContext } from '@/context/AppContext';
+import { useWithToken } from '@/hooks/useWithToken';
 import type { PrHistory, PrRange, PrSvgChange, PullRequestInfo } from '@/types/diff';
 import { folderVariantPath } from '@/utils/folderLint';
 import {
@@ -12,7 +13,6 @@ import {
   fetchPullRequest,
   fetchRangeChanges,
   FileNotFoundError,
-  GitHubAuthError,
   PrInputError,
   type PrRef,
   type PullRequestData,
@@ -62,7 +62,8 @@ export interface PullRequestState {
 }
 
 export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestState {
-  const { token, authReady, renewToken, setRateLimit } = useAppContext();
+  const { authReady, setRateLimit } = useAppContext();
+  const withToken = useWithToken();
   const [pr, setPr] = useState<PullRequestData | null>(null);
   const [view, setView] = useState<PullRequestData | null>(null);
   const [changes, setChanges] = useState<PrSvgChange[]>([]);
@@ -79,23 +80,6 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
   const requested = useRef(new Set<string>());
   const refKey = ref ? `${ref.owner}/${ref.repo}#${ref.number}` : null;
   const shownRange = rangeKey(range);
-
-  // Read the token through a ref: a token saved mid-review applies to the next
-  // request without reloading the whole PR
-  const tokenRef = useRef(token);
-  useEffect(() => {
-    tokenRef.current = token;
-  }, [token]);
-
-  // A token GitHub turns down is renewed once and the request sent again with the new one
-  const withToken = useCallback(
-    <T>(run: (token: string | undefined) => Promise<T>): Promise<T> =>
-      run(tokenRef.current || undefined).catch(async err => {
-        if (!(err instanceof GitHubAuthError)) throw err;
-        return run((await renewToken()) || undefined);
-      }),
-    [renewToken],
-  );
 
   // Loading state is reset before the request starts
   /* eslint-disable react-hooks/set-state-in-effect */

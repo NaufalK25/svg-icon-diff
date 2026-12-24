@@ -1,4 +1,12 @@
-import type { PrForcePush, PrHistory, PrRange, PrSvgChange, PullRequestInfo } from '@/types/diff';
+import type {
+  PrForcePush,
+  PrHistory,
+  PrListFilter,
+  PrListItem,
+  PrRange,
+  PrSvgChange,
+  PullRequestInfo,
+} from '@/types/diff';
 import type { GitHubRateLimit } from '@/types/icon';
 
 const API = 'https://api.github.com';
@@ -479,6 +487,72 @@ export async function fetchRangeChanges(
     ...svgChanges(files),
     truncated: before.truncated || after.truncated,
   };
+}
+
+export const SEARCH_PAGE_SIZE = 30;
+/** GitHub's search returns at most this many results, over all pages */
+export const MAX_SEARCH_RESULTS = 1000;
+const SEARCH_CACHE_MS = 60_000;
+
+const FILTER_QUERY: Record<PrListFilter, string> = {
+  open: 'is:open',
+  merged: 'is:merged',
+  closed: 'is:closed is:unmerged',
+  all: '',
+};
+
+interface GhSearchItem {
+  html_url: string;
+  title: string;
+  state: 'open' | 'closed';
+  created_at: string;
+  user: { login: string } | null;
+  pull_request: { merged_at: string | null };
+}
+
+const cachedSearch = createCache<{ prs: PrListItem[]; total: number }>(MAX_CACHED_LISTS);
+
+/** One page of a repo's pull requests, newest first. Search has its own limit (10 requests a minute without a
+ *  token), so it isn't reported as the rate limit reviews use, and results are kept for a minute. */
+export function searchPullRequests(
+  repo: string,
+  filter: PrListFilter,
+  text: string,
+  page: number,
+  token: string | undefined,
+): Promise<{ prs: PrListItem[]; total: number }> {
+  const params = new URLSearchParams({
+    q: ['is:pr', `repo:${repo}`, FILTER_QUERY[filter], text.replace(/^#(?=\d+$)/, '')].filter(Boolean).join(' '),
+    sort: 'created',
+    order: 'desc',
+    per_page: String(SEARCH_PAGE_SIZE),
+    page: String(page),
+  });
+  const path = `/search/issues?${params}`;
+  return cachedSearch(`${Math.floor(Date.now() / SEARCH_CACHE_MS)}:${path}`, async () => {
+    const body = await api<{ total_count: number; items: GhSearchItem[] }>(path, token, () => {}).catch(err => {
+      // ErrorState would explain the hourly limit, which isn't the one reached here
+      if (err instanceof Error && /^GitHub (403|429)/.test(err.message)) {
+        throw new Error('Too many searches in a short time. Wait a minute, then try again.');
+      }
+      throw err;
+    });
+    const prs = body.items.flatMap(item => {
+      const ref = parsePrUrl(item.html_url);
+      return ref
+        ? [
+            {
+              ref,
+              title: item.title,
+              author: item.user?.login ?? 'ghost',
+              state: item.pull_request.merged_at ? ('merged' as const) : item.state,
+              createdAt: item.created_at,
+            },
+          ]
+        : [];
+    });
+    return { prs, total: body.total_count };
+  });
 }
 
 interface GhTimelineEvent {
