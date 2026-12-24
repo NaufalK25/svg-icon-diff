@@ -1,7 +1,5 @@
 'use client';
 
-import React from 'react';
-
 import LoadingMessage from './LoadingMessage';
 
 interface SkeletonGridProps {

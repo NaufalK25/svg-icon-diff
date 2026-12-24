@@ -1,8 +1,6 @@
 'use client';
 
-import React from 'react';
-
-import { CircleCheck, CircleX, TriangleAlert } from 'lucide-react';
+import { CircleCheck, CircleX, TriangleExclamationPoint } from 'lucide-react';
 
 import {
   calculateQualityScore,
@@ -33,7 +31,7 @@ function scoreMessage(allPassed: boolean, score: number): string {
 
 export const STATUS_ICONS = {
   pass: { icon: CircleCheck, color: 'text-success' },
-  warning: { icon: TriangleAlert, color: 'text-warning' },
+  warning: { icon: TriangleExclamationPoint, color: 'text-warning' },
   fail: { icon: CircleX, color: 'text-destructive' },
 } as const;
 

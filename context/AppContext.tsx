@@ -48,6 +48,8 @@ function goSignIn(includePrivate: boolean) {
   const back = window.location.pathname + window.location.search;
   const params = new URLSearchParams({ return: back });
   if (includePrivate) params.set('private', '1');
+  // An API route that redirects to github.com, which the router can't follow
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   window.location.href = `/api/auth/login?${params.toString()}`;
 }
 

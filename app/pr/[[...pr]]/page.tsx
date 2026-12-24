@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { TriangleAlert } from 'lucide-react';
+import { TriangleExclamationPoint } from 'lucide-react';
 
 import ErrorState from '@/components/ErrorState';
 import Header from '@/components/Header';
@@ -263,7 +263,7 @@ export default function PrReviewPage() {
         {/* The error box explains the limit itself, so the banner steps aside while it shows */}
         {lowRateLimit && !(prRef && pr.error) && (
           <div className={`flex flex-wrap items-center gap-2 ${NOTICE_WARNING}`} role="status">
-            <TriangleAlert className="h-4 w-4 text-warning" />
+            <TriangleExclamationPoint className="h-4 w-4 text-warning" />
             Only {rateLimit.remaining} GitHub API requests left this hour (each PR needs 3 or more). Resets at{' '}
             {new Date(rateLimit.reset * 1000).toLocaleTimeString()}.
             <button

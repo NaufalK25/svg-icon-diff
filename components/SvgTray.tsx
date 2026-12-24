@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowLeftRight, Trash2, X } from 'lucide-react';
+import { ArrowLeftRight, Trash, X } from 'lucide-react';
 
 import { useAppContext } from '@/context/AppContext';
 import { formatContentSize } from '@/utils/formatBytes';
@@ -80,7 +80,7 @@ export default function SvgTray() {
             </button>
           )}
           <button onClick={clearItems} className={BUTTON_SMALL}>
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash className="h-3.5 w-3.5" />
             Clear
           </button>
         </div>

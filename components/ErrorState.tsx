@@ -1,8 +1,6 @@
 'use client';
 
-import React from 'react';
-
-import { TriangleAlert } from 'lucide-react';
+import { TriangleExclamationPoint } from 'lucide-react';
 
 import { GITHUB_SIGN_IN_ENABLED, useAppContext } from '@/context/AppContext';
 
@@ -25,7 +23,7 @@ export default function ErrorState({ title, error, onRetry, onAddToken }: ErrorS
     <div className="py-6" role="alert">
       <div className="rounded-md border border-destructive/40 bg-destructive-soft p-5 sm:p-6">
         <h3 className="mb-2 flex items-center gap-2 text-lg font-semibold text-destructive">
-          <TriangleAlert className="h-5 w-5 shrink-0" />
+          <TriangleExclamationPoint className="h-5 w-5 shrink-0" />
           {title}
         </h3>
         <p className="mb-5 wrap-break-word font-mono text-sm text-foreground">{error}</p>
