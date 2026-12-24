@@ -5,12 +5,13 @@ const API = 'https://api.github.com';
 const RAW = 'https://raw.githubusercontent.com';
 const PER_PAGE = 100;
 /** GitHub's /pulls/{n}/files lists at most this many files */
-export const MAX_PR_FILES = 3000;
-/** A commit or a comparison lists at most this many files without paging */
+const MAX_PR_FILES = 3000;
+/** A commit or a comparison lists at most this many files; completeFiles finds the rest */
 const MAX_LISTED_FILES = 300;
 const MAX_TIMELINE_PAGES = 10;
-const MAX_CACHED_FILES = 2000;
+const MAX_CACHED_FILES = 5000;
 const MAX_CACHED_LISTS = 50;
+const MAX_CACHED_TREES = 10;
 
 export const ALL_CHANGES: PrRange = { kind: 'all' };
 
@@ -120,7 +121,8 @@ function createCache<T>(max: number) {
 
 const cachedFile = createCache<string>(MAX_CACHED_FILES);
 const cachedCommit = createCache<{ parent: string | undefined; files: GhFile[] }>(MAX_CACHED_LISTS);
-const cachedComparison = createCache<GhFile[]>(MAX_CACHED_LISTS);
+const cachedComparison = createCache<{ mergeBase: string; files: GhFile[] }>(MAX_CACHED_LISTS);
+const cachedTree = createCache<SvgTree>(MAX_CACHED_TREES);
 const pageLimit = createLimiter(6);
 
 /** Whether each repo seen in a PR is private, so fetchFile asks only the host that can answer */
@@ -169,7 +171,7 @@ export interface PullRequestData {
   changes: PrSvgChange[];
   /** SVG changes with nothing to preview: removed, renamed without changes, … */
   otherCount: number;
-  /** The PR has more files than GitHub lists (MAX_PR_FILES) */
+  /** Some files are missing: there are more than GitHub lists, and the file trees didn't give the rest */
   truncated: boolean;
 }
 
@@ -182,6 +184,72 @@ const slimFiles = (files: GhFile[] = []): GhFile[] =>
     previous_filename,
     sha,
   }));
+
+const isSvg = (path: string) => path.toLowerCase().endsWith('.svg');
+
+interface SvgTree {
+  /** Blob SHA by path */
+  svgs: Map<string, string>;
+  truncated: boolean;
+}
+
+/** Every SVG in the repo at a commit, in one request */
+function fetchSvgTree(base: string, sha: string, token: string | undefined, onRateLimit: OnRateLimit) {
+  const path = `${base}/git/trees/${sha}?recursive=1`;
+  return cachedTree(path, async () => {
+    const { tree, truncated } = await api<{ tree: { path: string; type: string; sha: string }[]; truncated: boolean }>(
+      path,
+      token,
+      onRateLimit,
+    );
+    const svgs = tree.filter(e => e.type === 'blob' && isSvg(e.path));
+    return { svgs: new Map(svgs.map(e => [e.path, e.sha])), truncated };
+  });
+}
+
+/** The SVGs that differ between two trees. Only renames that keep the content are recognized. */
+function treeChanges(before: Map<string, string>, after: Map<string, string>): GhFile[] {
+  const files: GhFile[] = [];
+  const removed = new Map<string, string>();
+  for (const [path, sha] of before) if (!after.has(path)) removed.set(sha, path);
+  for (const [filename, sha] of after) {
+    const old = before.get(filename);
+    if (old === sha) continue;
+    const previous = old ? undefined : removed.get(sha);
+    if (previous) {
+      removed.delete(sha);
+      files.push({ filename, status: 'renamed', changes: 0, previous_filename: previous, sha });
+    } else {
+      files.push({ filename, status: old ? 'modified' : 'added', changes: 1, sha });
+    }
+  }
+  const renamed = new Set(files.map(f => f.previous_filename));
+  for (const [path, sha] of before) {
+    if (!after.has(path) && !renamed.has(path)) files.push({ filename: path, status: 'removed', changes: 1, sha });
+  }
+  return files;
+}
+
+/** Add the SVGs GitHub left out of a file list that reached its limit, from the full trees of both commits */
+async function completeFiles(
+  base: string,
+  from: string,
+  to: string,
+  listed: GhFile[],
+  token: string | undefined,
+  onRateLimit: OnRateLimit,
+): Promise<{ files: GhFile[]; truncated: boolean }> {
+  try {
+    const [before, after] = await Promise.all([from, to].map(sha => fetchSvgTree(base, sha, token, onRateLimit)));
+    const known = new Set(listed.flatMap(f => [f.filename, f.previous_filename]));
+    const missing = treeChanges(before.svgs, after.svgs).filter(f => !known.has(f.filename));
+    return { files: [...listed, ...missing], truncated: before.truncated || after.truncated };
+  } catch (err) {
+    if (err instanceof GitHubAuthError) throw err;
+    console.warn(`[completeFiles] file list stays incomplete: ${err instanceof Error ? err.message : String(err)}`);
+    return { files: listed, truncated: true };
+  }
+}
 
 /** Sort a PR file into the added or updated case, or null when there is nothing to preview */
 function toChange(file: GhFile): PrSvgChange | null {
@@ -243,7 +311,12 @@ export async function fetchPullRequest(
     ),
   );
   const [compare, ...batches] = await Promise.all([comparison, ...pages]);
-  const files = batches.flat();
+  const listed = batches.flat();
+  const mergeBaseSha = compare.merge_base_commit.sha;
+  const { files, truncated } =
+    pull.changed_files > listed.length
+      ? await completeFiles(base, mergeBaseSha, pull.head.sha, listed, token, onRateLimit)
+      : { files: listed, truncated: false };
 
   return {
     info: {
@@ -254,18 +327,18 @@ export async function fetchPullRequest(
       author: pull.user?.login ?? 'ghost',
       state: pull.merged_at ? 'merged' : pull.state,
       baseSha: pull.base.sha,
-      mergeBaseSha: compare.merge_base_commit.sha,
+      mergeBaseSha,
       headSha: pull.head.sha,
       // A deleted fork has no head repo; its commits stay reachable by SHA in the base repo
       headRepo: pull.head.repo?.full_name ?? pull.base.repo.full_name,
     },
     ...svgChanges(files),
-    truncated: files.length >= MAX_PR_FILES || pull.changed_files > files.length,
+    truncated,
   };
 }
 
 function svgChanges(files: GhFile[]): Pick<PullRequestData, 'changes' | 'otherCount'> {
-  const svgs = files.filter(f => f.filename.toLowerCase().endsWith('.svg'));
+  const svgs = files.filter(f => isSvg(f.filename));
   const changes = svgs.map(toChange).filter((c): c is PrSvgChange => c !== null);
   return { changes, otherCount: svgs.length - changes.length };
 }
@@ -307,33 +380,44 @@ export async function fetchRangeChanges(
 ): Promise<PullRequestData> {
   const repo = `${info.owner}/${info.repo}`;
   const base = `/repos/${repo}`;
+  const complete = async (from: string, to: string, files: GhFile[]) =>
+    files.length >= MAX_LISTED_FILES
+      ? completeFiles(base, from, to, files, token, onRateLimit)
+      : { files, truncated: false };
 
   if (range.kind === 'commit') {
     const path = `${base}/commits/${range.sha}`;
-    const { parent, files } = await cachedCommit(path, async () => {
+    const { parent, files: listed } = await cachedCommit(path, async () => {
       const commit = await api<{ parents: { sha: string }[]; files?: GhFile[] }>(path, token, onRateLimit);
       return { parent: commit.parents[0]?.sha, files: slimFiles(commit.files) };
     });
     if (!parent) throw new Error(`Commit ${range.sha.slice(0, 7)} has no parent to compare with`);
+    const { files, truncated } = await complete(parent, range.sha, listed);
     return {
       info: { ...info, mergeBaseSha: parent, headSha: range.sha, headRepo: repo },
       ...svgChanges(files),
-      truncated: files.length >= MAX_LISTED_FILES,
+      truncated,
     };
   }
 
   const [before, after] = await Promise.all(
-    [range.before, range.after].map(sha => {
+    [range.before, range.after].map(async sha => {
       const path = `${base}/compare/${info.baseSha}...${sha}`;
-      return cachedComparison(path, async () =>
-        slimFiles((await api<{ files?: GhFile[] }>(path, token, onRateLimit)).files),
-      );
+      const { mergeBase, files } = await cachedComparison(path, async () => {
+        const comparison = await api<{ merge_base_commit: { sha: string }; files?: GhFile[] }>(
+          path,
+          token,
+          onRateLimit,
+        );
+        return { mergeBase: comparison.merge_base_commit.sha, files: slimFiles(comparison.files) };
+      });
+      return complete(mergeBase, sha, files);
     }),
   );
   return {
     info: { ...info, mergeBaseSha: range.before, headSha: range.after, headRepo: repo },
-    ...svgChanges(filesBetween(before, after)),
-    truncated: before.length >= MAX_LISTED_FILES || after.length >= MAX_LISTED_FILES,
+    ...svgChanges(filesBetween(before.files, after.files)),
+    truncated: before.truncated || after.truncated,
   };
 }
 

@@ -21,7 +21,6 @@ import { usePullRequest } from '@/hooks/usePullRequest';
 import type { PrRange, PrSvgChange } from '@/types/diff';
 import {
   ALL_CHANGES,
-  MAX_PR_FILES,
   parseIssueUrl,
   parsePrUrl,
   prInputError,
@@ -323,9 +322,8 @@ export default function PrReviewPage() {
                   />
                   {pr.truncated && (
                     <p className={NOTICE_WARNING}>
-                      {range.kind === 'all'
-                        ? `This PR changes more than ${MAX_PR_FILES} files. GitHub only lists the first ${MAX_PR_FILES}, so some SVGs may be missing.`
-                        : 'GitHub lists only the first 300 files of a commit or comparison, so some SVGs may be missing.'}
+                      This {RANGE_WORDS[range.kind]} changes more files than GitHub could list, so some SVGs may be
+                      missing.
                     </p>
                   )}
                   {navChanges.length === 0 && (
