@@ -37,6 +37,7 @@ interface AddedCardProps {
 
 // Memoized: each download updates the list, and only the card it belongs to has to render again
 export default memo(function AddedCard({ change, thumbSize, error, loadFile, onOpen }: AddedCardProps) {
+  // Also gates the spinners: thousands of them turning off screen make a large PR slow to scroll
   const { ref, inView } = useInView<HTMLButtonElement>();
   const name = getFilenameFromPath(change.path);
   const analysis = useSvgAnalysis(change.after, name, change.afterVariant);
@@ -59,7 +60,7 @@ export default memo(function AddedCard({ change, thumbSize, error, loadFile, onO
           >
             {change.after ? (
               <img src={svgDataUrl(change.after)} alt="" width={thumbSize} height={thumbSize} />
-            ) : error ? null : (
+            ) : error || !inView ? null : (
               <LoaderCircle className="h-4 w-4 animate-spin text-muted-foreground" />
             )}
           </div>
