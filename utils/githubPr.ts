@@ -120,7 +120,7 @@ function createCache<T>(max: number) {
 }
 
 const cachedFile = createCache<string>(MAX_CACHED_FILES);
-const cachedCommit = createCache<{ parent: string | undefined; files: GhFile[] }>(MAX_CACHED_LISTS);
+const cachedCommit = createCache<{ parents: string[]; files: GhFile[] }>(MAX_CACHED_LISTS);
 const cachedComparison = createCache<{ mergeBase: string; files: GhFile[] }>(MAX_CACHED_LISTS);
 const cachedTree = createCache<SvgTree>(MAX_CACHED_TREES);
 const pageLimit = createLimiter(6);
@@ -173,6 +173,8 @@ export interface PullRequestData {
   otherCount: number;
   /** Some files are missing: there are more than GitHub lists, and the file trees didn't give the rest */
   truncated: boolean;
+  /** A merge commit, where only what the merge itself changed is listed */
+  isMerge?: boolean;
 }
 
 /** Without the patches GitHub includes, which can be large */
@@ -249,6 +251,27 @@ async function completeFiles(
     console.warn(`[completeFiles] file list stays incomplete: ${err instanceof Error ? err.message : String(err)}`);
     return { files: listed, truncated: true };
   }
+}
+
+/** The files of a merge commit that match none of the merged branches, e.g. a resolved conflict. The rest was
+ *  only brought in by the merge. `files` is the commit's diff with its first parent. */
+async function changedInMerge(
+  base: string,
+  mergedParents: string[],
+  files: GhFile[],
+  token: string | undefined,
+  onRateLimit: OnRateLimit,
+): Promise<{ files: GhFile[]; truncated: boolean }> {
+  const svgs = files.filter(f => isSvg(f.filename));
+  if (svgs.length === 0) return { files: [], truncated: false };
+  const trees = await Promise.all(mergedParents.map(sha => fetchSvgTree(base, sha, token, onRateLimit)));
+  return {
+    files: svgs.filter(f => {
+      const result = f.status === 'removed' ? undefined : f.sha;
+      return trees.every(tree => tree.svgs.get(f.filename) !== result);
+    }),
+    truncated: trees.some(tree => tree.truncated),
+  };
 }
 
 /** Sort a PR file into the added or updated case, or null when there is nothing to preview */
@@ -370,6 +393,33 @@ function filesBetween(before: GhFile[], after: GhFile[]): GhFile[] {
   return files;
 }
 
+/** Check a force push's files against both heads. A change the PR no longer has may have landed in the base,
+ *  so the file is the same after a rebase although only one head's comparison lists it. */
+async function dropUnchanged(
+  base: string,
+  from: string,
+  to: string,
+  files: GhFile[],
+  token: string | undefined,
+  onRateLimit: OnRateLimit,
+): Promise<GhFile[]> {
+  try {
+    const [before, after] = await Promise.all([from, to].map(sha => fetchSvgTree(base, sha, token, onRateLimit)));
+    if (before.truncated || after.truncated) return files;
+    return files.flatMap(file => {
+      const was = before.svgs.get(file.filename);
+      const now = after.svgs.get(file.filename);
+      if (was === now) return [];
+      if (was && now) return [{ ...file, status: 'modified' as const }];
+      return [file];
+    });
+  } catch (err) {
+    if (err instanceof GitHubAuthError) throw err;
+    console.warn(`[dropUnchanged] force push not checked: ${err instanceof Error ? err.message : String(err)}`);
+    return files;
+  }
+}
+
 /** The changes of one commit or one force push. Both sides are read from the base repo, which keeps every
  *  commit a PR has had, even force-pushed ones. */
 export async function fetchRangeChanges(
@@ -387,16 +437,20 @@ export async function fetchRangeChanges(
 
   if (range.kind === 'commit') {
     const path = `${base}/commits/${range.sha}`;
-    const { parent, files: listed } = await cachedCommit(path, async () => {
+    const { parents, files: listed } = await cachedCommit(path, async () => {
       const commit = await api<{ parents: { sha: string }[]; files?: GhFile[] }>(path, token, onRateLimit);
-      return { parent: commit.parents[0]?.sha, files: slimFiles(commit.files) };
+      return { parents: commit.parents.map(p => p.sha), files: slimFiles(commit.files) };
     });
+    const [parent, ...mergedParents] = parents;
     if (!parent) throw new Error(`Commit ${range.sha.slice(0, 7)} has no parent to compare with`);
-    const { files, truncated } = await complete(parent, range.sha, listed);
+    const all = await complete(parent, range.sha, listed);
+    const isMerge = mergedParents.length > 0;
+    const own = isMerge ? await changedInMerge(base, mergedParents, all.files, token, onRateLimit) : all;
     return {
       info: { ...info, mergeBaseSha: parent, headSha: range.sha, headRepo: repo },
-      ...svgChanges(files),
-      truncated,
+      ...svgChanges(own.files),
+      truncated: all.truncated || own.truncated,
+      isMerge,
     };
   }
 
@@ -414,9 +468,15 @@ export async function fetchRangeChanges(
       return complete(mergeBase, sha, files);
     }),
   );
+  let files = filesBetween(before.files, after.files).filter(f => isSvg(f.filename));
+  const listedAfter = new Set(after.files.map(f => f.filename));
+  const listedBefore = new Set(before.files.map(f => f.filename));
+  if (files.some(f => listedBefore.has(f.filename) && !listedAfter.has(f.filename))) {
+    files = await dropUnchanged(base, range.before, range.after, files, token, onRateLimit);
+  }
   return {
     info: { ...info, mergeBaseSha: range.before, headSha: range.after, headRepo: repo },
-    ...svgChanges(filesBetween(before.files, after.files)),
+    ...svgChanges(files),
     truncated: before.truncated || after.truncated,
   };
 }

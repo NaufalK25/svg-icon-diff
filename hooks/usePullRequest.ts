@@ -37,6 +37,8 @@ export interface PullRequestState {
   changes: PrSvgChange[];
   otherCount: number;
   truncated: boolean;
+  /** The range is a merge commit: `changes` has only what the merge itself changed */
+  isMerge: boolean;
   loading: boolean;
   /** Retrying may fix it */
   error: string | null;
@@ -262,6 +264,7 @@ export function usePullRequest(ref: PrRef | null, range: PrRange): PullRequestSt
     changes,
     otherCount: view?.otherCount ?? 0,
     truncated: view?.truncated ?? false,
+    isMerge: view?.isMerge ?? false,
     loading,
     error,
     inputError,

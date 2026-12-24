@@ -231,6 +231,15 @@ export default function PrReviewPage() {
     if (prRef) history.replaceState(null, '', prLocation(prRef, null, range));
   }, [prRef, range]);
 
+  const unchangedMessage =
+    pr.changes.length > 0 || pr.otherCount > 0 || pr.truncated
+      ? null
+      : range.kind === 'push'
+        ? 'This force push changed no SVG files. The branch may only have been rebased or had its commits edited.'
+        : pr.isMerge
+          ? 'This merge commit only brings in changes from another branch. The merge itself changed no SVG files.'
+          : null;
+
   const lowRateLimit = !token && rateLimit !== null && rateLimit.remaining < LOW_RATE_LIMIT;
 
   return (
@@ -330,7 +339,8 @@ export default function PrReviewPage() {
                     <p className={EMPTY_STATE}>
                       {trimmedQuery
                         ? `No ${CASE_WORDS[filter]} SVG files match “${trimmedQuery}” in this ${RANGE_WORDS[range.kind]}.`
-                        : `No ${CASE_WORDS[filter]} SVG files in this ${RANGE_WORDS[range.kind]}.`}
+                        : (unchangedMessage ??
+                          `No ${CASE_WORDS[filter]} SVG files in this ${RANGE_WORDS[range.kind]}.`)}
                     </p>
                   )}
                   <PrFileGrid
