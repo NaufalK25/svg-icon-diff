@@ -1,10 +1,15 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
+
 import type { PrSvgChange } from '@/types/diff';
 
 import AddedCard from './AddedCard';
-import { SECTION_COUNT, SECTION_TITLE } from './ui';
+import { BUTTON_SECONDARY, SECTION_COUNT, SECTION_TITLE } from './ui';
 import UpdatedCard from './UpdatedCard';
+
+// Thousands of cards at once make the page slow to scroll
+const PAGE_SIZE = 300;
 
 interface PrFileGridProps {
   title: string;
@@ -16,7 +21,18 @@ interface PrFileGridProps {
 }
 
 export default function PrFileGrid({ title, changes, thumbSize, fileErrors, loadFile, onOpen }: PrFileGridProps) {
+  const [shown, setShown] = useState(PAGE_SIZE);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  // Keyboard users continue at the first new card, not after the last one
+  useEffect(() => {
+    if (shown === PAGE_SIZE) return;
+    const firstNew = gridRef.current?.children[shown - PAGE_SIZE];
+    if (firstNew instanceof HTMLElement) firstNew.focus({ preventScroll: true });
+  }, [shown]);
+
   if (changes.length === 0) return null;
+  const hidden = changes.length - shown;
   const minWidth = 2 * (Math.max(thumbSize, 32) + 24) + 48;
 
   return (
@@ -25,8 +41,12 @@ export default function PrFileGrid({ title, changes, thumbSize, fileErrors, load
         {title}
         <span className={SECTION_COUNT}>({changes.length})</span>
       </h2>
-      <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${minWidth}px, 1fr))` }}>
-        {changes.map(change => {
+      <div
+        ref={gridRef}
+        className="grid gap-3"
+        style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${minWidth}px, 1fr))` }}
+      >
+        {changes.slice(0, shown).map(change => {
           const common = {
             thumbSize,
             error: fileErrors[change.path],
@@ -40,6 +60,16 @@ export default function PrFileGrid({ title, changes, thumbSize, fileErrors, load
           );
         })}
       </div>
+      {hidden > 0 && (
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <button onClick={() => setShown(n => n + PAGE_SIZE)} className={BUTTON_SECONDARY}>
+            Show {Math.min(hidden, PAGE_SIZE)} more
+          </button>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            Showing {shown} of {changes.length}
+          </span>
+        </div>
+      )}
     </section>
   );
 }
