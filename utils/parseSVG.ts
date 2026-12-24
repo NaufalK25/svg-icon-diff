@@ -194,8 +194,8 @@ export function extractColors(svgContent: string): string[] {
     /fill\s*=\s*["']([^"']+)["']/gi,
     /stroke\s*=\s*["']([^"']+)["']/gi,
     /stop-color\s*=\s*["']([^"']+)["']/gi,
-    // CSS property inside style="…" or <style> blocks: fill:…; stroke:…; color:…;
-    /(?:fill|stroke|color|stop-color)\s*:\s*([^;,"'\s)]+)/gi,
+    // CSS property inside style="…" or <style> blocks: fill:…; stroke:…; color:…
+    /(?:fill|stroke|color|stop-color)\s*:\s*([\w-]+\([^)]*\)|[^;,"'\s(){}<>!]+)/gi,
   ];
 
   patterns.forEach(pattern => {
