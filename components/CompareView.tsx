@@ -6,14 +6,14 @@ import { Code, Eye, ListChecks } from 'lucide-react';
 
 import { useHotkeys } from '@/hooks/useHotkeys';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
-import type { CompareMode, SvgItem } from '@/types/diff';
+import type { Background, CompareMode, SvgItem } from '@/types/diff';
 import { formatContentSize } from '@/utils/formatBytes';
 
 import BlinkView from './BlinkView';
 import CodeDiff from './CodeDiff';
 import CompareToolbar, { DEFAULT_VIEW_SETTINGS, MODES, type ViewSettings } from './CompareToolbar';
 import DifferenceView from './DifferenceView';
-import { type GuideKind, guideKindFor } from './GridPreview';
+import { defaultBackgroundFor, type GuideKind, guideKindFor, isLightIcon } from './GridPreview';
 import MetadataDiff from './MetadataDiff';
 import OnionView from './OnionView';
 import OverprintView from './OverprintView';
@@ -67,7 +67,8 @@ export default function CompareView({
     setOwnMode(m);
     onModeChange?.(m);
   };
-  // Size, zoom and background carry over between icons and visits; the guide set follows the file
+  // Size, zoom and background carry over between icons and visits; the guide set follows the file,
+  // and light-theme icons always start on the light background
   const [stored, setStored] = useLocalStorage('compareView', DEFAULT_VIEW_SETTINGS);
   const [kindFor, setKindFor] = useState<{ name: string; kind: GuideKind }>({
     name: b.name,
@@ -76,10 +77,19 @@ export default function CompareView({
   // A manual pick holds until B becomes a different file
   const kind = kindFor.name === b.name ? kindFor.kind : guideKindFor(b.name);
   const setKind = (k: GuideKind) => setKindFor({ name: b.name, kind: k });
+  const [lightIconBg, setLightIconBg] = useState<{ name: string; background: Background } | null>(null);
   const settings: ViewSettings = { ...DEFAULT_VIEW_SETTINGS, ...stored, kind };
+  if (isLightIcon(b.name)) {
+    settings.background = lightIconBg?.name === b.name ? lightIconBg.background : defaultBackgroundFor(b.name);
+  }
 
   const onChange = ({ kind: k, ...patch }: Partial<ViewSettings>) => {
     if (k) setKind(k);
+    // Not stored, so a pick made for a light icon doesn't change the background of the others
+    if (patch.background && isLightIcon(b.name)) {
+      setLightIconBg({ name: b.name, background: patch.background });
+      delete patch.background;
+    }
     if (Object.keys(patch).length) setStored({ ...stored, ...patch });
   };
 

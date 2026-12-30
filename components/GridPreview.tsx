@@ -40,6 +40,11 @@ export function isLightIcon(filename: string): boolean {
   return /(^|_)light_/.test(filename);
 }
 
+/** Background the icon is made for */
+export function defaultBackgroundFor(filename: string): Background {
+  return isLightIcon(filename) ? 'light' : 'dark';
+}
+
 /** Filename of the same icon in the other theme: file_type_x ↔ file_type_light_x,
  *  folder_type_x(_opened) ↔ folder_type_light_x(_opened), anything else x ↔ light_x */
 export function themeCounterpart(filename: string): string {
@@ -219,12 +224,12 @@ export function GridPreview({
   items,
   alt,
   kind = guideKindFor(alt),
-  background = 'dark',
+  background = defaultBackgroundFor(alt),
   className = '',
 }: {
   /** First item is shown in the tile; all items are shown side by side in the modal */
   items: GridPreviewItem[];
-  /** Icon filename — also used to pick the guide set unless `kind` is given */
+  /** Icon filename — also picks the guide set and background unless `kind` / `background` are given */
   alt: string;
   kind?: GuideKind;
   /** Background of the tile and initial background state of the modal */
