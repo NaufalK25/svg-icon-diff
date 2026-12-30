@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { ChevronLeft, ChevronRight, ExternalLink, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, ImagePlus, X } from 'lucide-react';
 
 import { useAppContext } from '@/context/AppContext';
 import { useHotkeys } from '@/hooks/useHotkeys';
@@ -17,7 +17,7 @@ import CompareView, { type CompareTab } from './CompareView';
 import ErrorState from './ErrorState';
 import { themeCounterpart } from './GridPreview';
 import LoadingMessage from './LoadingMessage';
-import { BUTTON_ICON, CHIP, EMPTY_STATE } from './ui';
+import { BUTTON_ICON, CHIP, EMPTY_STATE, toggleButtonClass } from './ui';
 
 const NAV_BUTTON = BUTTON_ICON;
 
@@ -47,9 +47,10 @@ export default function PrFileView({
   onClose,
 }: PrFileViewProps) {
   const { items: uploads } = useAppContext();
-  // Kept here, not in CompareView, so the chosen mode and tab survive [ / ] to the next file
+  // Kept here, not in CompareView, so the chosen mode, tab and "View as new" survive [ / ] to the next file
   const [mode, setMode] = useState<CompareMode>(MODES[0].value);
   const [tab, setTab] = useState<CompareTab>('visual');
+  const [asNew, setAsNew] = useState(false);
   const index = changes.findIndex(c => c.path === path);
   const change = changes[index] ?? allChanges.find(c => c.path === path);
   const prev = index > 0 ? changes[index - 1] : null;
@@ -58,8 +59,10 @@ export default function PrFileView({
   const name = getFilenameFromPath(path);
   const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
   const counterpartPath = `${dir ? `${dir}/` : ''}${themeCounterpart(name)}`;
-  const counterpart =
-    change?.kind === 'added' ? allChanges.find(c => c.path === counterpartPath && c.kind === 'added') : undefined;
+  const showAsNew = change?.kind === 'added' || asNew;
+  const counterpart = showAsNew
+    ? allChanges.find(c => c.path === counterpartPath && (asNew || c.kind === 'added'))
+    : undefined;
 
   useEffect(() => {
     loadFile(path);
@@ -114,13 +117,13 @@ export default function PrFileView({
     body = <p className={EMPTY_STATE}>{path} is not an added or updated SVG in this PR.</p>;
   } else if (error) {
     body = <ErrorState title={`Error loading ${name}`} error={error} onRetry={() => loadFile(path, true)} />;
-  } else if (change.kind === 'added' && change.after !== null) {
+  } else if (showAsNew && change.after !== null) {
     body = (
       <AddedIconView
         key={path}
         item={asItem(change.after, 'after', path, change.afterVariant)}
         counterpart={
-          counterpart?.kind === 'added' && counterpart.after !== null
+          counterpart && counterpart.after !== null
             ? asItem(counterpart.after, 'after', counterpart.path, counterpart.afterVariant)
             : null
         }
@@ -129,7 +132,7 @@ export default function PrFileView({
         dir={dir}
       />
     );
-  } else if (change.kind === 'updated' && change.before !== null && change.after !== null) {
+  } else if (!showAsNew && change.kind === 'updated' && change.before !== null && change.after !== null) {
     body = (
       <CompareView
         key={path}
@@ -172,6 +175,17 @@ export default function PrFileView({
           )}
           {path}
         </h2>
+        {change?.kind === 'updated' && (
+          <button
+            onClick={() => setAsNew(v => !v)}
+            aria-pressed={asNew}
+            className={toggleButtonClass(asNew)}
+            title="Show only the updated icon, with the previews and checks of a new icon"
+          >
+            <ImagePlus className="h-3.5 w-3.5" />
+            View as new
+          </button>
+        )}
         <a
           href={blobUrl(info.headRepo, info.headSha, path)}
           target="_blank"
