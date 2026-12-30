@@ -2,7 +2,7 @@
 
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 
-import { ChevronDown, GitPullRequest } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 
 import { usePrList } from '@/hooks/usePrList';
 import type { PrListFilter } from '@/types/diff';
@@ -12,7 +12,7 @@ import ErrorState from './ErrorState';
 import LoadingMessage from './LoadingMessage';
 import { STATE_CLASS } from './PrSummary';
 import SearchBar from './SearchBar';
-import { BUTTON_SECONDARY, BUTTON_SMALL, CHIP, EMPTY_STATE, SEGMENT_GROUP, segmentClass } from './ui';
+import { BUTTON_SMALL, CHIP, EMPTY_STATE, SEGMENT_GROUP, segmentClass } from './ui';
 
 const REPO = 'vscode-icons/vscode-icons';
 
@@ -34,6 +34,7 @@ interface PrPickerProps {
   onPick: (ref: PrRef) => void;
 }
 
+/** Sits in a text field: the button and the panel are placed against the nearest positioned parent */
 export default function PrPicker({ current, onPick }: PrPickerProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [filter, setFilter] = useState<PrListFilter>('open');
@@ -77,7 +78,6 @@ export default function PrPicker({ current, onPick }: PrPickerProps) {
   return (
     <div
       ref={rootRef}
-      className="relative"
       onBlur={e => {
         if (e.relatedTarget && !rootRef.current?.contains(e.relatedTarget)) setIsOpen(false);
       }}
@@ -86,14 +86,15 @@ export default function PrPicker({ current, onPick }: PrPickerProps) {
         ref={buttonRef}
         type="button"
         onClick={() => setIsOpen(o => !o)}
-        className={BUTTON_SECONDARY}
+        className="absolute inset-y-px right-px inline-flex items-center gap-1.5 rounded-r-[3px] border-l border-border px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:-outline-offset-2 aria-expanded:bg-muted aria-expanded:text-foreground"
+        title="Browse vscode-icons pull requests"
+        aria-label="Browse vscode-icons pull requests"
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls={isOpen ? panelId : undefined}
       >
-        <GitPullRequest className="h-4 w-4 text-muted-foreground" />
-        Pick a vscode-icons PR
-        <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+        <span className="hidden sm:inline">Browse</span>
+        <ChevronDown className="h-3.5 w-3.5" />
       </button>
 
       {isOpen && (
@@ -103,14 +104,14 @@ export default function PrPicker({ current, onPick }: PrPickerProps) {
           role="dialog"
           aria-label="Pull requests in vscode-icons"
           onKeyDown={onPanelKey}
-          className="absolute left-0 top-full z-50 mt-1 w-full max-w-2xl rounded-md border border-border bg-card shadow-overlay"
+          className="absolute left-0 top-full z-50 mt-1 w-[calc(100vw-2rem)] rounded-md border border-border bg-card shadow-overlay sm:w-full"
         >
           <div className="flex flex-wrap items-center gap-2 border-b border-border p-2">
             <SearchBar
               value={query}
               onChange={setQuery}
-              placeholder="Search title or number"
-              label="Search pull requests"
+              placeholder="Search vscode-icons PRs by title or number"
+              label="Search vscode-icons pull requests"
               shortcut={false}
               className="min-w-48 flex-1"
             />

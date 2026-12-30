@@ -260,23 +260,23 @@ export default function PrReviewPage() {
           </div>
         )}
 
-        <div className="space-y-3">
-          <PrUrlInput
-            value={input}
-            onChange={setInput}
-            onSubmit={submit}
-            onInvalid={rejectInput}
-            error={inputError}
-            loading={pr.loading}
-          />
-          <PrPicker
-            current={prRef}
-            onPick={ref => {
-              setInput(prUrl(ref));
-              submit(ref);
-            }}
-          />
-        </div>
+        <PrUrlInput
+          value={input}
+          onChange={setInput}
+          onSubmit={submit}
+          onInvalid={rejectInput}
+          error={inputError}
+          loading={pr.loading}
+          picker={
+            <PrPicker
+              current={prRef}
+              onPick={ref => {
+                setInput(prUrl(ref));
+                submit(ref);
+              }}
+            />
+          }
+        />
 
         {/* The error box explains the limit itself, so the banner steps aside while it shows */}
         {lowRateLimit && !(prRef && pr.error) && (
